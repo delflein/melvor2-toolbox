@@ -104,14 +104,28 @@ function SurvivalSection(props: { rc: RateContext; t: TargetLoot }) {
   );
 }
 
-function MissingRow(props: { e: MissingEntry }) {
+/** Consumable toolbelt items: stock and how long it lasts when owned, otherwise what one hour at this target would cost. */
+function consumableNote(e: MissingEntry, usesPerHour: number): string | null {
+  const c = e.consumable;
+  if (!c || usesPerHour <= 0) return null;
+  const uses = `uses ~${fmtNum(usesPerHour)}/h`;
+  if (c.inBank > 0) return `${fmtNum(c.inBank)} in bank, lasts ${fmtHours(c.inBank / usesPerHour)}`;
+  const cost = (c.unitCost ?? []).map((u) => `${fmtNum(u.amount * usesPerHour)} ${u.name}`).join(' + ');
+  return cost ? `${uses} = ${cost}/h` : uses;
+}
+
+function MissingRow(props: { e: MissingEntry; usesPerHour: number }) {
   const { e } = props;
+  const note = consumableNote(e, props.usesPerHour);
   return (
     <tr class={`improve-miss${e.ready ? ' loot-ready' : ''}`}>
       <td><ItemLabel name={e.label} icon={e.icon} size={16} /></td>
       <td class="muted">{e.stat ?? ''}</td>
       <td class="num">{fmtStat(e.stat ?? '', e.value)}</td>
-      <td class="improve-req">{e.ready ? <span class="loot-ready-tag">ready</span> : e.requirement}</td>
+      <td class="improve-req">
+        {e.ready ? <span class="loot-ready-tag">ready</span> : e.requirement}
+        {note && <span class="loot-sub">{e.ready ? ' · ' : <br />}{note}</span>}
+      </td>
     </tr>
   );
 }
@@ -142,7 +156,7 @@ function StealthSection(props: { t: TargetLoot }) {
         <table class="improve-kv loot-missing">
           <tbody>
             <tr class="improve-subhead"><td colSpan={4}>Missing</td></tr>
-            {missing.map((e) => <MissingRow key={`${e.id}|${e.stat ?? ''}`} e={e} />)}
+            {missing.map((e) => <MissingRow key={`${e.id}|${e.stat ?? ''}`} e={e} usesPerHour={props.t.attemptsPerHour} />)}
           </tbody>
         </table>
       )}

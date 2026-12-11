@@ -64,6 +64,12 @@ export interface MissingEntry {
    * level are never ready.
    */
   ready?: boolean;
+  /**
+   * Toolbelt items used up while working (grappling hooks, potions, lockpicks…). They are only `ready` when some are in the bank:
+   * being able to buy them is not enough, because they cost their price again and again. `unitCost` is the shop price per item
+   * (price / stack size) when the item is bought in the shop.
+   */
+  consumable?: { inBank: number; stack?: number; unitCost?: { id: string; name: string; amount: number }[] };
   /** Label of the stat this entry was computed for (set by `missingForStats`). */
   stat?: string;
 }
@@ -201,6 +207,23 @@ function itemReady(rc: RateContext, item: string): boolean {
   return false;
 }
 
+/** Bank count and shop price per item of a consumable toolbelt item. */
+function consumableInfoOf(rc: RateContext, item: string): NonNullable<MissingEntry['consumable']> {
+  const inBank = rc.player.bank.totals[item] ?? 0;
+  const shop = acquireIndex(rc).shop.get(item);
+  const stack = shop?.provides?.items?.find((x) => x.item === item)?.quantity;
+  if (!shop || !stack) return { inBank };
+  const unitCost = [
+    ...(shop.costs?.currencies ?? []).map((c) => ({
+      id: c.currency,
+      name: c.currency === 'MelvorBase:GoldPieces' ? 'gp' : (rc.data.currencies.find((x) => x.id === c.currency)?.name ?? c.currency.replace(/^.*:/, '')),
+      amount: c.quantity / stack,
+    })),
+    ...(shop.costs?.items ?? []).map((i) => ({ id: i.item, name: itemName(rc.ix, i.item), amount: i.quantity / stack })),
+  ];
+  return { inBank, stack, unitCost };
+}
+
 // ===================================================================================================== candidates
 interface Cand {
   id: string;
@@ -213,6 +236,7 @@ interface Cand {
   ready: () => boolean;
   slot?: { id: string; name: string };
   item?: string;
+  consumable?: () => MissingEntry['consumable'];
 }
 
 interface SlotType {
@@ -390,11 +414,27 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
       if (!tb?.bonuses?.length) continue;
       const t = types.get(tb.fitsInSlot);
       if (!t || equippedIds.has(item.id) || active.has(`toolbelt:${item.id}`)) continue;
+      const consumable = !!tb.canEquipQuantity && (tb.consumesOn?.length ?? 0) > 0;
+      const equipUnmet = memo(() => reqLabels(rc, tb.requirements, true));
+      const consumableInfo = memo(() => (consumable ? consumableInfoOf(rc, item.id) : undefined));
       t.cands.push({
         id: `toolbelt:${item.id}`, kind: t.kind, label: item.name, icon: item.icon, item: item.id,
         mini: mkMini(rc, { id: `toolbelt:${item.id}`, kind: t.kind, label: item.name, values: tb.bonuses, multiplier: 1 }),
-        requirement: memo(() => acquireText(rc, item.id)),
-        ready: memo(() => itemReady(rc, item.id)),
+        // The item's own equip requirement comes first: owning it does not help before it can be equipped.
+        requirement: memo(() => {
+          const unmet = equipUnmet();
+          if (unmet.length) return unmet.join(', ');
+          if (consumable && (rc.player.bank.totals[item.id] ?? 0) <= 0) {
+            const shop = acquireIndex(rc).shop.get(item.id);
+            if (shop && reqLabels(rc, shop.requirements, true).length === 0) {
+              const stack = shop.provides?.items?.find((x) => x.item === item.id)?.quantity ?? 1;
+              return `${costText(rc, shop)} per ${compact(stack)}`;
+            }
+          }
+          return acquireText(rc, item.id);
+        }),
+        ready: memo(() => equipUnmet().length === 0 && (consumable ? (rc.player.bank.totals[item.id] ?? 0) > 0 : itemReady(rc, item.id))),
+        ...(consumable ? { consumable: consumableInfo } : {}),
       });
     }
   }
@@ -413,6 +453,7 @@ function statPotential(cands: Candidates, stat: string, ref: StatRef | undefined
   const entry = (c: Cand, value: number): MissingEntry => ({
     id: c.id, kind: c.kind, label: c.label, ...(c.icon ? { icon: c.icon } : {}), value, requirement: c.requirement(),
     ...(c.slot ? { slot: c.slot } : {}), ready: c.ready(),
+    ...(c.consumable ? { consumable: c.consumable() } : {}),
   });
 
   for (const c of cands.flat) {

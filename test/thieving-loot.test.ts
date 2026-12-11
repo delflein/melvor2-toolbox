@@ -195,6 +195,22 @@ describe.skipIf(!fixturesAvailable())('thieving loot on the fixture saves', asyn
   if (!fixturesAvailable()) return; // skipped suites are still collected; don't load fixtures
   const fx = (await loadFixtures())!;
 
+  it('consumable toolbelt items are only ready when owned, with their shop price per item', () => {
+    const player = { ...fx.live, bank: { ...fx.live.bank, totals: { ...fx.live.bank.totals, [id('GrapplingHook')]: 0 } } };
+    const t = thievingLoot(createRateContext(fx.data, player)).find((x) => x.recipe === id('Citizen'))!;
+    const hook = t.stealth.missing.find((e) => e.id === `toolbelt:${id('GrapplingHook')}`);
+    if (!hook) return; // already equipped in this save
+    expect(hook.ready).toBe(false);
+    expect(hook.consumable?.inBank).toBe(0);
+    expect(hook.consumable?.unitCost?.[0]?.amount).toBeCloseTo(600 / 1000, 9);
+    expect(hook.requirement).toMatch(/Arena Reward Token per 1,000|Agility/);
+    const owned = { ...player, bank: { ...player.bank, totals: { ...player.bank.totals, [id('GrapplingHook')]: 50 } } };
+    const t2 = thievingLoot(createRateContext(fx.data, owned)).find((x) => x.recipe === id('Citizen'))!;
+    const hook2 = t2.stealth.missing.find((e) => e.id === `toolbelt:${id('GrapplingHook')}`)!;
+    expect(hook2.consumable?.inBank).toBe(50);
+    console.log('hook requirement:', hook.requirement, '| ready when owned:', hook2.ready);
+  });
+
   describe('save decoding', () => {
     for (const [label, player] of [['live', fx.live], ['old', fx.old]] as const) {
       it(`${label}: loot history, selected food and hitpoints`, () => {
