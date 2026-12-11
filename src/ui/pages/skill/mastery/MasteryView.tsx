@@ -113,7 +113,7 @@ function ActionLabel(props: { est: TaskEstimate; alsoAdvances?: number }) {
       <ItemLabel name={e.rowName} icon={e.rowIcon} />
       <span class="mastery-cell-sub">
         {e.locked ? (e.lockedReason ?? 'locked') : `${fmtNum(e.perAction)} ${e.unit} per action`}
-        {!e.locked && also > 0 && <span class="mastery-also"> · also advances {also} other task{also > 1 ? 's' : ''}</span>}
+        {!e.locked && also > 0 && <span class="mastery-also-hint"> · also advances {also} other task chain{also > 1 ? 's' : ''}</span>}
       </span>
     </span>
   );
@@ -175,16 +175,35 @@ function Combos(props: { view: View }) {
   );
 }
 
-function Row(props: { r: ChainRow; open?: boolean; itemName?: (id: string) => string; rowTasks?: View['rowTasks']; tierNames?: Map<string, string> }) {
+type AlsoTask = View['rowTasks'][string][number] & { hours: number };
+
+/** One entry per other chain: its quickest open tier (the others share its counter or follow it), quickest first. */
+function alsoByChain(tasks: AlsoTask[], chainOf?: Map<string, string>): (AlsoTask & { laterTiers: number })[] {
+  const by = new Map<string, AlsoTask[]>();
+  for (const t of tasks) {
+    const k = chainOf?.get(t.taskId) ?? t.taskId;
+    by.set(k, [...(by.get(k) ?? []), t]);
+  }
+  return [...by.values()]
+    .map((g) => {
+      const sorted = [...g].sort((a, b) => a.hours - b.hours);
+      return { ...sorted[0]!, laterTiers: sorted.length - 1 };
+    })
+    .sort((a, b) => a.hours - b.hours);
+}
+
+function Row(props: { r: ChainRow; open?: boolean; itemName?: (id: string) => string; rowTasks?: View['rowTasks']; tierNames?: Map<string, string>; chainOf?: Map<string, string> }) {
   const [open, setOpen] = useState(props.open ?? false);
   const { chain, task, est } = props.r;
   const later = chain.tiers.slice((chain.currentIndex ?? 0) + 1);
   // Other chains' open tasks the same craft advances; time = that task's remaining progress at this craft's rate.
   const actionsPerHour = est.perAction > 0 ? est.progressPerHour / est.perAction : 0;
-  const also = est.locked ? [] : (props.rowTasks?.[est.rowId] ?? [])
-    .filter((a) => !chain.tiers.some((t) => t.id === a.taskId))
-    .map((a) => ({ ...a, hours: actionsPerHour > 0 ? a.actionsToFinish / actionsPerHour : Infinity }))
-    .sort((a, b) => a.hours - b.hours);
+  const also = est.locked ? [] : alsoByChain(
+    (props.rowTasks?.[est.rowId] ?? [])
+      .filter((a) => !chain.tiers.some((t) => t.id === a.taskId))
+      .map((a) => ({ ...a, hours: actionsPerHour > 0 ? a.actionsToFinish / actionsPerHour : Infinity })),
+    props.chainOf,
+  );
   return (
     <div class="mastery-row">
       <button class="mastery-row-head" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -205,18 +224,20 @@ function Row(props: { r: ChainRow; open?: boolean; itemName?: (id: string) => st
             </div>
           ))}
           {also.length > 0 && (
-            <>
+            <div class="mastery-also">
               <p class="mastery-also-head">{est.rowName} also advances</p>
               {also.map((a) => (
-                <div class="mastery-tier" key={a.taskId}>
-                  <span class="muted">{props.tierNames?.get(a.taskId) ?? ''}</span>
-                  <span>{a.name}<Approx text={a.approx} /></span>
-                  <span class="num muted">{fmtNum(a.perAction)} {a.unit}/action</span>
+                <div class={`mastery-also-row${a.hours > 24 ? ' slow' : ''}`} key={a.taskId}>
+                  <span class="mastery-chip">{props.tierNames?.get(a.taskId) ?? ''}</span>
+                  <span class="mastery-also-name">
+                    {a.name}<Approx text={a.approx} />
+                    {a.laterTiers > 0 && <span class="muted"> · +{a.laterTiers} later tier{a.laterTiers > 1 ? 's' : ''}</span>}
+                  </span>
                   <span class="num">{fmtNum(a.points)} pts</span>
-                  <span class="num muted">{hrs(a.hours)}</span>
+                  <span class="num">{hrs(a.hours)}</span>
                 </div>
               ))}
-            </>
+            </div>
           )}
         </div>
       )}
@@ -241,6 +262,7 @@ export function MasteryContent(props: MasteryViewProps) {
   const { view } = props;
   const { rows, done } = chainRows(view, props.sort);
   const tierNames = new Map(view.chains.flatMap((c) => c.tiers.map((t) => [t.id, t.tierName] as const)));
+  const chainOf = new Map(view.chains.flatMap((c) => c.tiers.map((t) => [t.id, c.id] as const)));
   return (
     <div>
       <Header view={view} />
@@ -254,7 +276,7 @@ export function MasteryContent(props: MasteryViewProps) {
       <Combos view={view} />
       <div class="mastery-list">
         {rows.length === 0 && <Empty>No chain has a next task with a time estimate.</Empty>}
-        {rows.map((r) => <Row key={r.chain.id} r={r} open={props.openChains?.includes(r.chain.id)} itemName={props.itemName} rowTasks={view.rowTasks} tierNames={tierNames} />)}
+        {rows.map((r) => <Row key={r.chain.id} r={r} open={props.openChains?.includes(r.chain.id)} itemName={props.itemName} rowTasks={view.rowTasks} tierNames={tierNames} chainOf={chainOf} />)}
       </div>
       {done.length > 0 && (
         <div class="mastery-section">

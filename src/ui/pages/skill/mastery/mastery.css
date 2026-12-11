@@ -25,5 +25,13 @@
 .mastery-combos { max-width: 1100px; margin: 0 0 14px; }
 .mastery-combo { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(120px, 1.2fr) 80px 90px 110px; gap: 10px; align-items: center; width: 100%; font-variant-numeric: tabular-nums; }
 .mastery-combo .num { text-align: right; }
-.mastery-also { color: var(--accent); }
-.mastery-also-head { margin: 8px 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+/* Hint on the task row; uses the accent so it reads as something to open. */
+.mastery-also-hint { color: var(--accent); }
+/* "<craft> also advances": one compact line per other chain, set apart from the chain's own tiers. */
+.mastery-also { margin: 10px 0 2px; padding: 8px 12px; background: var(--panel); border-radius: 6px; max-width: 760px; }
+.mastery-also-head { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.mastery-also-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 64px 92px; gap: 10px; align-items: baseline; padding: 3px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mastery-also-row .num { text-align: right; white-space: nowrap; }
+.mastery-also-row.slow { opacity: .55; }
+.mastery-also-name { min-width: 0; }
+.mastery-chip { justify-self: start; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }

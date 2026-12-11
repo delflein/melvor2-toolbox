@@ -77,16 +77,18 @@ describe.skipIf(!fixturesAvailable())('mastery tab render', async () => {
           expect(html).toContain('mastery-tiers');
           for (const t of multi.chain.tiers) expect(html).toContain(esc(t.name));
         });
-        it('expanded task lists the other tasks its craft also advances', () => {
+        it('expanded task lists the other chains its craft also advances', () => {
           const { rows } = chainRows(view, 'time');
+          const chainOf = new Map(view.chains.flatMap((c) => c.tiers.map((t) => [t.id, c.id] as const)));
           const r = rows.find((x) => !x.est.locked && (view.rowTasks[x.est.rowId] ?? []).some((a) => !x.chain.tiers.some((t) => t.id === a.taskId)));
           if (!r) return;
           const others = view.rowTasks[r.est.rowId]!.filter((a) => !r.chain.tiers.some((t) => t.id === a.taskId));
+          const chains = new Set(others.map((a) => chainOf.get(a.taskId) ?? a.taskId));
           const html = render({ openChains: [r.chain.id] });
           clean(html);
-          expect(html).toContain(`also advances ${others.length} other task`);
+          expect(html).toContain(`also advances ${chains.size} other task chain`);
           expect(html).toContain(`${esc(r.est.rowName)} also advances`);
-          for (const a of others) expect(html).toContain(esc(a.name));
+          expect(html.split('mastery-also-row').length - 1).toBe(chains.size);
         });
       });
     }
