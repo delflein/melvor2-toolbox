@@ -242,7 +242,7 @@ export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: stri
         <BonusSection title="Distractions" items={t.distractions} />
       </div>
       <section class="loot-section">
-        <Expander summary={<span>Luck check</span>} open={props.initialLuck}>
+        <Expander summary={<span>Luck check</span>} open={props.initialLuck} stateKey={`loot:${t.recipe}:luck`}>
           <LuckPanel rc={rc} target={t} history={history} initialDrop={props.initialDrop} />
         </Expander>
       </section>

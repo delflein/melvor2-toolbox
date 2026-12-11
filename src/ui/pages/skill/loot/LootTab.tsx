@@ -1,5 +1,5 @@
 /** Thieving "Loot" tab: overview of every target, detail (drops, survival, stealth, access, bonuses, luck) of the selected one. */
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo } from 'preact/hooks';
 import { thievingLoot, type TargetLoot } from '../../../../engine/thieving-loot.ts';
 import { fmtGp, fmtNum, fmtPct, fmtRate } from '../../../format.ts';
 import { Empty } from '../../../components/kit.tsx';
@@ -8,6 +8,7 @@ import { useRateContext } from '../../../state/engine.ts';
 import { TargetDetail } from './TargetDetail.tsx';
 import { fmtChance, typeLabel } from './format.ts';
 import './loot.css';
+import { useViewState } from '../../../state/viewState.ts';
 
 type Key = 'game' | 'success' | 'now' | 'ever' | 'stages' | 'death' | 'xp' | 'gold';
 const COLS: { key: Key; label: string; title?: string }[] = [
@@ -36,8 +37,8 @@ const value = (t: TargetLoot, k: Key): number => {
 export function LootTab(props: { initialSelected?: string | null; initialSort?: { key: Key; dir: 1 | -1 }; initialLuck?: boolean; initialDrop?: string }) {
   const rc = useRateContext();
   const loot = useMemo(() => (rc ? thievingLoot(rc) : []), [rc]);
-  const [selected, setSelected] = useState<string | null>(props.initialSelected ?? null);
-  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>(props.initialSort ?? { key: 'game', dir: 1 });
+  const [selected, setSelected] = useViewState<string | null>('skill:MelvorBase:Thieving:loot:selected', null, props.initialSelected);
+  const [sort, setSort] = useViewState<{ key: Key; dir: 1 | -1 }>('skill:MelvorBase:Thieving:loot:sort', { key: 'game', dir: 1 }, props.initialSort);
   if (!rc) return <Empty>No save loaded. Import one to see thieving loot.</Empty>;
   if (loot.length === 0) return <Empty>No thieving targets in the game data.</Empty>;
 

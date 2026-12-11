@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { useApp } from '../state/app.tsx';
 import { hrefFor, type Route } from '../state/router.ts';
@@ -9,6 +9,7 @@ import { REPO_URL } from '../../legal.ts';
 import '../pages/legal.css';
 import { SearchBox } from './SearchBox.tsx';
 import { HistoryNav } from './HistoryNav.tsx';
+import { getViewState, setViewState } from '../state/viewState.ts';
 
 function NavLink(props: { href: string; active: boolean; children: ComponentChildren; onClick: () => void }) {
   return (
@@ -16,6 +17,42 @@ function NavLink(props: { href: string; active: boolean; children: ComponentChil
       {props.children}
     </a>
   );
+}
+
+/**
+ * Each page (URL) remembers its scroll position: going back returns to the same spot, a new page starts at the top.
+ * Pages may render in steps (deferred sections), so the restore retries for about a second until the content is tall
+ * enough; scroll events during that time are not recorded, so a short page does not overwrite the remembered position.
+ */
+function useScrollMemory(ref: { current: HTMLElement | null }, page: string): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const key = `scroll:${page}`;
+    const target = getViewState<number>(key) ?? 0;
+    let restoring = true;
+    let frames = 0;
+    let raf = 0;
+    const apply = () => {
+      el.scrollTop = target;
+      if (Math.abs(el.scrollTop - target) > 2 && frames++ < 60) raf = requestAnimationFrame(apply);
+      else restoring = false;
+    };
+    apply();
+    const stop = () => { restoring = false; cancelAnimationFrame(raf); };
+    const onScroll = () => { if (!restoring) setViewState(key, el.scrollTop); };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('wheel', stop, { passive: true });
+    el.addEventListener('touchstart', stop, { passive: true });
+    el.addEventListener('keydown', stop);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('wheel', stop);
+      el.removeEventListener('touchstart', stop);
+      el.removeEventListener('keydown', stop);
+    };
+  }, [page]);
 }
 
 export function Layout(props: { route: Route; children: ComponentChildren }) {
@@ -26,6 +63,8 @@ export function Layout(props: { route: Route; children: ComponentChildren }) {
   const { route } = props;
   const skills = skillEntries(app.data, app.player);
   const meta = app.player?.meta;
+  const mainRef = useRef<HTMLElement>(null);
+  useScrollMemory(mainRef, typeof location === 'undefined' ? '' : location.hash || '#/');
 
   return (
     <div class={`shell${open ? ' sidebar-open' : ''}`}>
@@ -102,7 +141,7 @@ export function Layout(props: { route: Route; children: ComponentChildren }) {
       </nav>
       {open && <div class="scrim" onClick={close} />}
 
-      <main class="content">
+      <main class="content" ref={mainRef}>
         {app.dataError && <p class="notice error">Game data failed to load: {app.dataError}</p>}
         {props.children}
         <footer class="site-footer">

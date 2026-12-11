@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo } from 'preact/hooks';
 import type { RateContext } from '../../../../engine/rates/index.ts';
 import { dropName, luck, type DropStat, type TargetLoot } from '../../../../engine/thieving-loot.ts';
 import type { ThievingHistory } from '../../../../model/player.ts';
 import { fmtDur, fmtNum, fmtPct } from '../../../format.ts';
 import { ItemLabel } from '../../../components/kit.tsx';
+import { useViewState } from '../../../state/viewState.ts';
 
 interface Group { item: string; kind: DropStat['kind']; p: number; qpd: number; completionOnly: boolean }
 
@@ -99,7 +100,7 @@ export function BellCurve(props: { curve: { x: number; p: number }[]; mean: numb
 /** Drop counts of the save's loot history for one target against what the drop chances predict. */
 export function LuckPanel(props: { rc: RateContext; target: TargetLoot; history?: ThievingHistory; initialDrop?: string }) {
   const { rc, target: t, history: h } = props;
-  const [pick, setPick] = useState<string | null>(props.initialDrop ?? null);
+  const [pick, setPick] = useViewState<string | null>(`loot:${props.target.recipe}:luck:drop`, null, props.initialDrop);
   const rows = useMemo(() => {
     if (!h) return [];
     const order = { currency: 0, common: 1, rare: 2, completion: 3 } as const;

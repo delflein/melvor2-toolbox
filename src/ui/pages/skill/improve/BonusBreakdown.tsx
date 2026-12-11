@@ -1,8 +1,8 @@
-import { useState } from 'preact/hooks';
 import { ItemLabel } from '../../../components/kit.tsx';
 import type { BonusStatRow } from '../../../../engine/upgrades.ts';
 import type { MissingEntry, MissingSlotGroup, SkillPotential, StatPotential } from '../../../../engine/potential.ts';
 import { GROUP_LABEL, fmtStat, type StatRefLike } from './format.ts';
+import { useViewState } from '../../../state/viewState.ts';
 
 /** Test hook: which parts start expanded. `stats`: stat labels (or 'all'); `slots`: also expand the slot groups. */
 export interface BreakdownInitial { stats?: readonly string[] | 'all'; slots?: boolean }
@@ -22,8 +22,8 @@ function MissingLine(props: { stat: string; e: MissingEntry; refx?: StatRefLike;
   );
 }
 
-function SlotLine(props: { stat: string; g: MissingSlotGroup; refx?: StatRefLike; open?: boolean }) {
-  const [open, setOpen] = useState(props.open ?? false);
+function SlotLine(props: { stat: string; g: MissingSlotGroup; refx?: StatRefLike; open?: boolean; stateKey?: string }) {
+  const [open, setOpen] = useViewState(props.stateKey ?? null, false, props.open);
   const { g } = props;
   const multi = g.all.length > 1;
   return (
@@ -42,9 +42,9 @@ function SlotLine(props: { stat: string; g: MissingSlotGroup; refx?: StatRefLike
   );
 }
 
-function StatBlock(props: { row: BonusStatRow; pot?: StatPotential; open?: boolean; slotsOpen?: boolean }) {
+function StatBlock(props: { row: BonusStatRow; pot?: StatPotential; open?: boolean; slotsOpen?: boolean; stateKey?: string }) {
   const { row: r, pot } = props;
-  const [open, setOpen] = useState(props.open ?? false);
+  const [open, setOpen] = useViewState(props.stateKey ? `${props.stateKey}:stat:${r.stat}` : null, false, props.open || undefined);
   const ref: StatRefLike | undefined = r.statRef;
   const hasMax = !!pot && Math.abs(pot.maxPossible - r.total) > 1e-9;
   const missing = pot ? pot.missing : [];
@@ -80,7 +80,7 @@ function StatBlock(props: { row: BonusStatRow; pot?: StatPotential; open?: boole
               <tr class="improve-subhead"><td colSpan={3}>Missing</td></tr>
             )}
             {missing.map((e) => <MissingLine key={e.id} stat={r.stat} e={e} refx={ref} />)}
-            {slots.map((g) => <SlotLine key={g.slot.id} stat={r.stat} g={g} refx={ref} open={props.slotsOpen} />)}
+            {slots.map((g) => <SlotLine key={g.slot.id} stat={r.stat} g={g} refx={ref} open={props.slotsOpen} stateKey={props.stateKey ? `${props.stateKey}:slot:${r.stat}:${g.slot.id}` : undefined} />)}
           </tbody>
         </table>
       )}
@@ -88,7 +88,7 @@ function StatBlock(props: { row: BonusStatRow; pot?: StatPotential; open?: boole
   );
 }
 
-export function BonusBreakdown(props: { rows: readonly BonusStatRow[]; potential?: SkillPotential; initial?: BreakdownInitial }) {
+export function BonusBreakdown(props: { rows: readonly BonusStatRow[]; potential?: SkillPotential; initial?: BreakdownInitial; /** Prefix for remembering which stats are expanded. */ stateKey?: string }) {
   const rows = props.rows.filter((r) => r.groups.length > 0 || Math.abs(r.total) > 1e-9 || (props.potential?.stats[r.stat]?.maxPossible ?? 0) !== r.total);
   const init = props.initial;
   return (
@@ -104,6 +104,7 @@ export function BonusBreakdown(props: { rows: readonly BonusStatRow[]; potential
             pot={props.potential?.stats[r.stat]}
             open={init?.stats === 'all' || !!init?.stats?.includes(r.stat)}
             slotsOpen={init?.slots}
+            stateKey={props.stateKey}
           />
         ))
       )}

@@ -41,7 +41,7 @@ export function ImproveTab(props: { skillId: string; initial?: BreakdownInitial 
       ) : (
         <p class="muted">No unlocked action to measure against yet.</p>
       )}
-      <BonusBreakdown rows={imp.bonusBreakdown} potential={pot} initial={props.initial} />
+      <BonusBreakdown rows={imp.bonusBreakdown} potential={pot} initial={props.initial} stateKey={`skill:${props.skillId}:improve`} />
       <UpgradeImpactList upgrades={imp.upgrades} />
       <GearCheck slots={imp.gearCheck} />
     </div>

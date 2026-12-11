@@ -2,9 +2,9 @@
  * Small shared building blocks. Styles in kit.css. Pages own their own CSS files for anything else.
  */
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
 import { Icon } from './Icon.tsx';
 import './kit.css';
+import { useViewState } from '../state/viewState.ts';
 
 /** Horizontal tab bar; controlled. */
 export function Tabs<T extends string>(props: { tabs: readonly { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
@@ -71,8 +71,8 @@ export function ItemLabel(props: { name: string; icon?: string; qty?: number | s
 }
 
 /** Click-to-expand section. */
-export function Expander(props: { summary: ComponentChildren; children: ComponentChildren; open?: boolean }) {
-  const [open, setOpen] = useState(props.open ?? false);
+export function Expander(props: { summary: ComponentChildren; children: ComponentChildren; open?: boolean; /** Remember open/closed under this key (see useViewState). */ stateKey?: string }) {
+  const [open, setOpen] = useViewState(props.stateKey ?? null, false, props.open);
   return (
     <div class={`expander${open ? ' open' : ''}`}>
       <button class="expander-head" onClick={() => setOpen(!open)} aria-expanded={open}>

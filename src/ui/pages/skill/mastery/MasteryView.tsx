@@ -1,9 +1,9 @@
-import { useState } from 'preact/hooks';
 import type { CraftCombo, MasteryTaskView, MasteryView as View, TaskEstimate } from '../../../../engine/mastery.ts';
 import { Bar, Empty, Expander, ItemLabel, Segmented, Stat, Toggle } from '../../../components/kit.tsx';
 import { fmtHours, fmtNum, fmtPct } from '../../../format.ts';
 import { chainRows, SORT_OPTIONS, type ChainRow, type MasterySort } from './logic.ts';
 import './mastery.css';
+import { useViewState } from '../../../state/viewState.ts';
 
 const hrs = (h: number) => (Number.isFinite(h) ? fmtHours(h) : '—');
 const pph = (n: number) => (Number.isFinite(n) ? `${fmtNum(n, { digits: n >= 10 ? 1 : 2 })} pts/h` : '—');
@@ -120,11 +120,12 @@ function ActionLabel(props: { est: TaskEstimate; alsoAdvances?: number }) {
 }
 
 /** One craft that finishes several tasks together, with the tasks it finishes by its best stopping point. */
-function ComboRow(props: { c: CraftCombo }) {
+function ComboRow(props: { c: CraftCombo; skill: string }) {
   const { c } = props;
   const finished = c.tasks.slice(0, c.best.count);
   return (
     <Expander
+      stateKey={`skill:${props.skill}:mastery:combo:${c.rowId}`}
       summary={
         <span class="mastery-combo">
           <ItemLabel name={c.rowName} icon={c.rowIcon} />
@@ -165,10 +166,10 @@ function Combos(props: { view: View }) {
       <p class="mastery-note" style={{ margin: '0 0 6px' }}>
         Crafts that push several open tasks at the same time, at their best stopping point, compared with doing the same tasks one by one.
       </p>
-      {top.map((c) => <ComboRow key={c.rowId} c={c} />)}
+      {top.map((c) => <ComboRow key={c.rowId} c={c} skill={props.view.skill} />)}
       {rest.length > 0 && (
-        <Expander summary={<span class="muted">{rest.length} more craft{rest.length > 1 ? 's' : ''}</span>}>
-          {rest.map((c) => <ComboRow key={c.rowId} c={c} />)}
+        <Expander stateKey={`skill:${props.view.skill}:mastery:combos-more`} summary={<span class="muted">{rest.length} more craft{rest.length > 1 ? 's' : ''}</span>}>
+          {rest.map((c) => <ComboRow key={c.rowId} c={c} skill={props.view.skill} />)}
         </Expander>
       )}
     </div>
@@ -192,8 +193,8 @@ function alsoByChain(tasks: AlsoTask[], chainOf?: Map<string, string>): (AlsoTas
     .sort((a, b) => a.hours - b.hours);
 }
 
-function Row(props: { r: ChainRow; open?: boolean; itemName?: (id: string) => string; rowTasks?: View['rowTasks']; tierNames?: Map<string, string>; chainOf?: Map<string, string> }) {
-  const [open, setOpen] = useState(props.open ?? false);
+function Row(props: { r: ChainRow; open?: boolean; itemName?: (id: string) => string; rowTasks?: View['rowTasks']; tierNames?: Map<string, string>; chainOf?: Map<string, string>; stateKey?: string }) {
+  const [open, setOpen] = useViewState(props.stateKey ?? null, false, props.open);
   const { chain, task, est } = props.r;
   const later = chain.tiers.slice((chain.currentIndex ?? 0) + 1);
   // Other chains' open tasks the same craft advances; time = that task's remaining progress at this craft's rate.
@@ -276,7 +277,7 @@ export function MasteryContent(props: MasteryViewProps) {
       <Combos view={view} />
       <div class="mastery-list">
         {rows.length === 0 && <Empty>No chain has a next task with a time estimate.</Empty>}
-        {rows.map((r) => <Row key={r.chain.id} r={r} open={props.openChains?.includes(r.chain.id)} itemName={props.itemName} rowTasks={view.rowTasks} tierNames={tierNames} chainOf={chainOf} />)}
+        {rows.map((r) => <Row key={r.chain.id} r={r} open={props.openChains?.includes(r.chain.id)} itemName={props.itemName} rowTasks={view.rowTasks} tierNames={tierNames} chainOf={chainOf} stateKey={`skill:${view.skill}:mastery:chain:${r.chain.id}`} />)}
       </div>
       {done.length > 0 && (
         <div class="mastery-section">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo } from 'preact/hooks';
 import { Icon } from '../components/Icon.tsx';
 import { Empty, Stat, Tabs } from '../components/kit.tsx';
 import { bankOverview, itemDetail, type BankStack } from '../../engine/bank.ts';
@@ -9,6 +9,7 @@ import { hrefFor } from '../state/router.ts';
 import { timeAgo } from '../state/time.ts';
 import { BankDetail } from './bank/BankDetail.tsx';
 import './bank/bank.css';
+import { useViewState } from '../state/viewState.ts';
 
 type SortKey = 'value' | 'quantity' | 'name';
 const cmp: Record<SortKey, (a: BankStack, b: BankStack) => number> = {
@@ -20,9 +21,9 @@ const cmp: Record<SortKey, (a: BankStack, b: BankStack) => number> = {
 export function BankPage(props: { itemId?: string; initialTab?: number; initialFilter?: string }) {
   const { player, previous, data } = useApp();
   const rc = useRateContext();
-  const [tab, setTab] = useState<number | null>(props.initialTab ?? null);
-  const [sort, setSort] = useState<SortKey>('value');
-  const [filter, setFilter] = useState(props.initialFilter ?? '');
+  const [tab, setTab] = useViewState<number | null>('bank:tab', null, props.initialTab);
+  const [sort, setSort] = useViewState<SortKey>('bank:sort', 'value');
+  const [filter, setFilter] = useViewState('bank:filter', '', props.initialFilter);
   const overview = useMemo(() => (rc ? bankOverview(rc, previous ?? undefined) : null), [rc, previous]);
   const detail = useMemo(() => (rc && props.itemId ? itemDetail(rc, props.itemId) : null), [rc, props.itemId]);
 

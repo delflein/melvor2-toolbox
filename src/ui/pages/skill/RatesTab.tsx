@@ -1,5 +1,5 @@
 /** XP and Gold tabs: sortable action table, bank filter, inline row detail. */
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo } from 'preact/hooks';
 import type { ActionRate, SkillRates } from '../../../engine/types.ts';
 import type { RateContext } from '../../../engine/rates/index.ts';
 import { fmtDur, fmtGp, fmtNum, fmtRate } from '../../format.ts';
@@ -8,6 +8,7 @@ import { Icon } from '../../components/Icon.tsx';
 import { rowMatches } from '../../../engine/search.ts';
 import { RowDetail } from './RowDetail.tsx';
 import './skill.css';
+import { useViewState } from '../../state/viewState.ts';
 
 export type RatesMode = 'xp' | 'gold';
 export type SortKey = 'name' | 'main' | 'actions' | 'runs' | 'total';
@@ -56,9 +57,10 @@ export function RatesTab(props: {
   const { rc, rates, mode } = props;
   const query = (props.query ?? '').trim();
   const itemName = (id: string) => rc.ix.items.get(id)?.name ?? id.replace(/^.*:/, '');
-  const [bankOnly, setBankOnly] = useState(props.initialBankOnly ?? false);
-  const [selected, setSelected] = useState<string | null>(props.initialSelected ?? props.actionId ?? null);
-  const [sort, setSort] = useState<SortState>(props.initialSort ?? { key: 'main', dir: -1 });
+  const vk = `skill:${rates.skill}`;
+  const [bankOnly, setBankOnly] = useViewState(`${vk}:bankOnly`, false, props.initialBankOnly);
+  const [selected, setSelected] = useViewState<string | null>(`${vk}:selected`, null, props.initialSelected ?? props.actionId);
+  const [sort, setSort] = useViewState<SortState>(`${vk}:${mode}:sort`, { key: 'main', dir: -1 }, props.initialSort);
 
   useEffect(() => {
     if (!props.actionId) return;

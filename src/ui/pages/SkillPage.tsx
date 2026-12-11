@@ -1,5 +1,6 @@
 /** Skill page: header (level, mastery) and tabs XP / Gold / Mastery / Improve (+ Loot for thieving). Always opens on XP. */
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo } from 'preact/hooks';
+import { useViewState } from '../state/viewState.ts';
 import { computeSkillRates } from '../../engine/rates/index.ts';
 import { skillGrid } from '../../engine/skill-grid.ts';
 import { fmtNum, fmtPct } from '../format.ts';
@@ -38,15 +39,9 @@ export function SkillPage(props: {
 }) {
   const { data, player } = useApp();
   const rc = useRateContext();
-  const [tab, setTab] = useState<SkillTab>(props.initialTab ?? 'xp');
-  const [query, setQuery] = useState(props.initialQuery ?? '');
-  const lastSkill = useRef(props.skillId);
-  useEffect(() => {
-    if (lastSkill.current === props.skillId) return;
-    lastSkill.current = props.skillId;
-    setTab('xp');
-    setQuery('');
-  }, [props.skillId]);
+  // Remembered per skill: coming back (back button, sidebar) reopens the tab and search the user left.
+  const [tab, setTab] = useViewState<SkillTab>(`skill:${props.skillId}:tab`, 'xp', props.initialTab);
+  const [query, setQuery] = useViewState(`skill:${props.skillId}:query`, '', props.initialQuery);
   // A route action (from search) opens the XP tab and clears any filter so the row is visible.
   useEffect(() => {
     if (!props.actionId) return;
