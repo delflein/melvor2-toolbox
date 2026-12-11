@@ -7,7 +7,7 @@ const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } = re
 const { readJson, writeJson } = require('./src/jsonStore.cjs');
 const { resolveAppPath, mimeFor } = require('./src/protocol.cjs');
 const { defaultRoot, createSaveWatcher } = require('./src/saves.cjs');
-const { createUpdater, cleanupOld } = require('./src/update.cjs');
+const { createUpdater, cleanupOld, swapAfterExitScript } = require('./src/update.cjs');
 
 const SMOKE = process.argv.includes('--smoke');
 const AFTER_UPDATE = process.argv.includes('--after-update');
@@ -99,6 +99,26 @@ function setupServices() {
               detail: `Please start it again from: ${exe}\n\n${err.message}`,
             })
             .then(() => resolve(false));
+        });
+      }),
+    swapAfterExit: (exe) =>
+      new Promise((resolve) => {
+        const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+        const script = Buffer.from(swapAfterExitScript(exe), 'utf16le').toString('base64');
+        const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', script], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+          cwd: path.dirname(exe),
+        });
+        child.once('spawn', () => {
+          child.unref();
+          log('update: swap scheduled for after exit');
+          resolve(true);
+        });
+        child.once('error', (err) => {
+          log(`update: could not schedule the swap: ${err.message}`);
+          resolve(false);
         });
       }),
     quit: () => app.quit(),

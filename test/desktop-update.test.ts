@@ -5,7 +5,7 @@ import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { parseVersion, isNewer, isAllowedDownloadUrl, pickAsset, cleanupOld, swapExecutable, createUpdater, tagFromReleaseUrl, rateLimitReset, RELEASES_PAGE_URL } = require('../desktop/src/update.cjs');
+const { parseVersion, isNewer, isAllowedDownloadUrl, pickAsset, cleanupOld, swapExecutable, swapAfterExitScript, createUpdater, tagFromReleaseUrl, rateLimitReset, RELEASES_PAGE_URL } = require('../desktop/src/update.cjs');
 const { createHash } = require('node:crypto');
 const { resolveAppPath, mimeFor } = require('../desktop/src/protocol.cjs');
 
@@ -167,6 +167,42 @@ describe('createUpdater', () => {
       quit: () => {},
     });
     expect((await u.check()).error).toMatch(/GitHub/);
+  });
+  it('swaps after exit when the running exe is locked', async () => {
+    const exe = join(dir, 'app.exe');
+    writeFileSync(exe, 'old');
+    const realFs = require('node:fs');
+    const lockedFs = {
+      ...realFs,
+      renameSync: (from: string, to: string) => {
+        if (from === exe) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        return realFs.renameSync(from, to);
+      },
+    };
+    const scheduled: string[] = [];
+    let quit = 0;
+    let relaunched = 0;
+    const u = createUpdater({
+      currentVersion: '1.0.0',
+      exePath: exe,
+      fs: lockedFs,
+      fetch: fakeFetch(release(4), new Uint8Array(4)),
+      relaunch: () => void relaunched++,
+      swapAfterExit: (e: string) => (scheduled.push(e), true),
+      quit: () => quit++,
+    });
+    expect((await u.check()).state).toBe('ready');
+    expect(await u.install()).toBe(true);
+    expect(scheduled).toEqual([exe]);
+    expect(quit).toBe(1);
+    expect(relaunched).toBe(0);
+    expect(readFileSync(exe, 'utf8')).toBe('old');
+  });
+  it('builds a swap script with safely quoted paths', () => {
+    const script = swapAfterExitScript("C:\Users\O'Neil\app.exe");
+    expect(script).toContain("$exe = 'C:\Users\O''Neil\app.exe'");
+    expect(script).toContain("$new = 'C:\Users\O''Neil\app.exe.new'");
+    expect(script).toContain('--after-update');
   });
   it('does not quit when the relaunch fails', async () => {
     const exe = join(dir, 'app.exe');

@@ -178,6 +178,40 @@ function swapExecutable(exe, fs = nodeFs) {
   }
 }
 
+/** A PowerShell single-quoted string literal. */
+function psQuote(s) {
+  return "'" + String(s).replace(/'/g, "''") + "'";
+}
+
+/**
+ * PowerShell that finishes an update once the app has closed. The portable launcher keeps its own exe open
+ * while the app runs, so the swap has to wait: it retries renaming <exe> to <exe>.old for up to a minute,
+ * moves <exe>.new into place (rolling back on failure) and starts the app again. If the exe never frees
+ * up, the old version is started so the user is not left without the app.
+ * @param {string} exe
+ */
+function swapAfterExitScript(exe) {
+  return [
+    '$ErrorActionPreference = "Stop"',
+    "$exe = " + psQuote(exe),
+    "$new = " + psQuote(exe + '.new'),
+    "$old = " + psQuote(exe + '.old'),
+    '$moved = $false',
+    'for ($i = 0; $i -lt 120 -and -not $moved; $i++) {',
+    '  try {',
+    '    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }',
+    '    Move-Item -LiteralPath $exe -Destination $old',
+    '    $moved = $true',
+    '  } catch { Start-Sleep -Milliseconds 500 }',
+    '}',
+    'if ($moved) {',
+    '  try { Move-Item -LiteralPath $new -Destination $exe }',
+    '  catch { Move-Item -LiteralPath $old -Destination $exe; Start-Process -FilePath $exe; exit 1 }',
+    "  Start-Process -FilePath $exe -ArgumentList '--after-update'",
+    '} else { Start-Process -FilePath $exe }',
+  ].join('\n');
+}
+
 /**
  * @param {{
  *   currentVersion: string,
@@ -186,6 +220,7 @@ function swapExecutable(exe, fs = nodeFs) {
  *   fs?: typeof nodeFs,
  *   onStatus?: (s: UpdateStatus) => void,
  *   relaunch: (exe: string) => boolean | void | Promise<boolean | void>,
+ *   swapAfterExit?: (exe: string) => boolean | Promise<boolean>,
  *   quit: () => void,
  * }} opts
  */
@@ -349,6 +384,11 @@ function createUpdater(opts) {
       try {
         swapExecutable(exe, fs);
       } catch (e) {
+        // The portable launcher holds its exe open while the app runs: swap once the app has closed.
+        if (opts.swapAfterExit && fs.existsSync(`${exe}.new`) && (await opts.swapAfterExit(exe))) {
+          opts.quit();
+          return true;
+        }
         set({ state: 'error', error: `Could not install the update: ${e instanceof Error ? e.message : String(e)}` });
         return false;
       }
@@ -376,5 +416,6 @@ module.exports = {
   pickAsset,
   cleanupOld,
   swapExecutable,
+  swapAfterExitScript,
   createUpdater,
 };
