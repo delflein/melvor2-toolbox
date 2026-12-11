@@ -41,7 +41,7 @@
  */
 import type { Item, Requirement, ShopPurchase } from '../data/types.ts';
 import { ModifierEngine, fillPlaceholders, getStatDef, pointsForRank, type ModifierSource, type StatRef } from './modifiers.ts';
-import { itemName, requirementStatus, skillName, type RateContext } from './rates/common.ts';
+import { itemName, requirementStatus, requirementsStatus, skillName, type RateContext } from './rates/common.ts';
 import { baseRates, strictRequirements } from './upgrades.ts';
 
 export type MissingKind = 'mastery-rank' | 'toolbelt' | 'potion' | 'shop' | 'pet' | 'astrology' | 'agility' | 'distraction' | 'heist';
@@ -320,6 +320,11 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
     const st = astro?.constellations?.[c.id];
     const minors = new Set(st?.unlockedMinorNodes ?? []);
     const majors = new Set(st?.unlockedMajorNodes ?? []);
+    // Knowledge only grows while studying, so a constellation that cannot be studied yet blocks all its nodes.
+    const studyBlock = (): string | undefined => {
+      const s = requirementsStatus(rc, [...(c.requirements ?? []), ...(c.secondaryRequirements ?? [])]);
+      return s.unlocked ? undefined : (s.reason ?? 'Requires more levels').replace(/^Requires /, '');
+    };
     const add = (nid: string, idx: number, major: boolean) => {
       const n = nodes.get(nid);
       if (!n?.bonuses?.length || (major ? majors : minors).has(nid)) return;
@@ -327,7 +332,8 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
         id: `astrology:${nid}`, kind: 'astrology', label: `${c.name} ${n.name} (${major ? 'major' : 'minor'})`, icon: c.icon,
         mini: mkMini(rc, { id: `astrology:${nid}`, kind: 'astrology', label: n.name, values: n.bonuses, multiplier: 1 }),
         requirement: () => {
-          const labels = reqLabels(rc, n.unlockRequirements, true);
+          const blocked = studyBlock();
+          const labels = [...(blocked ? [blocked] : []), ...reqLabels(rc, n.unlockRequirements, true)];
           if (labels.length) return labels.join(', ');
           return major ? `${(idx + 1) * c.minorNodesPerMajorNode} minor nodes in ${c.name}` : `${compact(c.minorNodeUnlockKnowledge[idx] ?? 0)} ${c.name} knowledge`;
         },
@@ -342,7 +348,7 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
       flat.push({
         id: `astrology:perMinor:${c.id}`, kind: 'astrology', label: `${c.name} (all minor nodes)`, icon: c.icon,
         mini: mkMini(rc, { id: `astrology:perMinor:${c.id}`, kind: 'astrology', label: c.name, values: per, multiplier: locked }),
-        requirement: () => `${locked} more minor nodes in ${c.name}`,
+        requirement: () => studyBlock() ?? `${locked} more minor nodes in ${c.name}`,
         ready: () => false,
       });
     }
