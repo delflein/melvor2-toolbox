@@ -1,0 +1,24 @@
+.mastery-head { max-width: 900px; }
+.mastery-head h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.mastery-stats { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 10px; }
+.mastery-bonus { margin: 2px 0 0; padding-left: 16px; }
+.mastery-path { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.mastery-path td, .mastery-path th { padding: 3px 8px 3px 0; font-size: 13px; text-align: left; }
+.mastery-path .num { text-align: right; }
+.mastery-note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.mastery-controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 4px 0 10px; }
+.mastery-list { max-width: 1100px; }
+.mastery-row { border-bottom: 1px solid var(--border); }
+.mastery-row-head { display: grid; grid-template-columns: 14px minmax(180px, 2.2fr) minmax(130px, 1.4fr) minmax(140px, 1.3fr) 80px 50px 80px; gap: 10px; align-items: center; width: 100%; background: none; border: 0; color: var(--text); font: inherit; padding: 8px 2px; cursor: pointer; text-align: left; }
+.mastery-row-head:hover { background: var(--panel); }
+.mastery-row-head .num { text-align: right; font-variant-numeric: tabular-nums; }
+.mastery-cell-sub { display: block; font-size: 12px; color: var(--muted); }
+.mastery-prog { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mastery-tiers { padding: 2px 0 10px 24px; }
+.mastery-tier { display: grid; grid-template-columns: 90px minmax(200px, 2fr) 120px 80px 80px; gap: 10px; padding: 3px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mastery-tier .num { text-align: right; }
+.mastery-section { margin-top: 18px; }
+.mastery-section h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; text-transform: uppercase; letter-spacing: .06em; }
+.mastery-other { display: flex; gap: 12px; padding: 4px 0; font-size: 13px; border-bottom: 1px solid var(--border); max-width: 900px; }
+.mastery-other .grow { flex: 1; }
+.mastery-approx { cursor: help; color: var(--muted); }

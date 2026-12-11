@@ -1,0 +1,29 @@
+.search { position: relative; margin-left: auto; width: 340px; max-width: 40vw; }
+.search + .who, .who + .search { margin-left: 0; }
+.search-toggle { display: none; background: none; border: 0; color: var(--text); font-size: 18px; cursor: pointer; padding: 4px 8px; }
+.search-input {
+  width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 10px; font: inherit;
+}
+.search-input:focus { outline: none; border-color: var(--accent); }
+.search-drop {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 320px; max-height: 70vh; overflow-y: auto; z-index: 40;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.45); padding: 4px 0;
+}
+.search-group { padding: 6px 12px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.search-item { display: flex; align-items: center; gap: 8px; padding: 4px 12px; color: var(--text); }
+.search-item:hover { text-decoration: none; }
+.search-item.active { background: var(--panel-2); }
+.search-item.dim .search-name { opacity: .55; }
+.search-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hint { font-size: 12px; white-space: nowrap; }
+.search-empty { padding: 8px 12px; }
+@media (max-width: 800px) {
+  .search { margin-left: auto; width: auto; max-width: none; }
+  .search-toggle { display: block; }
+  .search:not(.expanded) .search-input { display: none; }
+  .search.expanded { position: static; }
+  .search.expanded .search-toggle { display: none; }
+  .search.expanded .search-input { position: fixed; top: 8px; left: 52px; right: 12px; width: auto; z-index: 41; }
+  .search.expanded .search-drop { position: fixed; top: var(--topbar-h); left: 8px; right: 8px; min-width: 0; }
+}

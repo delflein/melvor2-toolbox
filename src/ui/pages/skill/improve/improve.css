@@ -1,0 +1,50 @@
+/* Improve tab: same visual language as the XP tab's row detail (small uppercase headings, compact kv tables). */
+.improve { font-variant-numeric: tabular-nums; }
+.improve-keys { display: flex; flex-wrap: wrap; gap: 8px 36px; padding: 0 0 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.improve-key-l { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.improve-key-v { font-size: 18px; font-weight: 600; }
+.improve-key-s { font-size: 12px; color: var(--muted); }
+.improve-section { margin: 0 0 22px; }
+.improve-section > h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.improve-how, .improve-sub { font-size: 12px; color: var(--muted); }
+.improve-sub { margin-left: 8px; }
+.improve-chev { display: inline-block; width: 14px; color: var(--muted); font-size: 11px; }
+
+/* bonus breakdown */
+.improve-stat { border-bottom: 1px solid var(--panel-2); }
+.improve-stat-head { display: flex; align-items: baseline; gap: 0; width: 100%; padding: 5px 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.improve-stat-head:disabled { cursor: default; color: var(--text); }
+.improve-stat-head:hover:not(:disabled) .improve-stat-name { color: var(--accent); }
+.improve-stat-name { width: 210px; flex: none; white-space: nowrap; }
+.improve-stat-total { min-width: 84px; text-align: right; font-weight: 600; }
+.improve-stat-max { margin-left: 14px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+table.improve-kv { width: auto; min-width: 520px; max-width: 100%; border-collapse: collapse; margin: 0 0 10px 14px; font-size: 13px; }
+table.improve-kv td { padding: 2px 0; vertical-align: baseline; white-space: nowrap; }
+table.improve-kv td + td { padding-left: 18px; }
+table.improve-kv td.num { text-align: right; }
+.improve-subhead td { padding-top: 8px !important; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.improve-grp { display: inline-block; min-width: 108px; color: var(--muted); }
+.improve-own td:first-child { color: var(--text); }
+/* missing bonuses: muted colour (not opacity), still readable */
+.improve-miss td { color: var(--muted); }
+.improve-miss .item-label { color: var(--muted); }
+.improve-miss .icon { opacity: .75; }
+.improve-req { font-size: 12px; }
+.improve-toggle { cursor: pointer; }
+.improve-toggle:hover td { color: var(--text); }
+.improve-slotname { margin-right: 2px; }
+.improve-more { font-size: 12px; margin-left: 6px; }
+.improve-miss-sub td:first-child { padding-left: 28px; }
+
+/* upgrade impact + gear check */
+table.improve-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.improve-table th { text-align: left; font-weight: 600; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding: 3px 14px 6px 0; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.improve-table td { padding: 4px 14px 4px 0; vertical-align: baseline; border-bottom: 1px solid var(--panel-2); }
+table.improve-table th.num, table.improve-table td.num { text-align: right; white-space: nowrap; }
+table.improve-table td.improve-name { white-space: nowrap; }
+table.improve-table td.improve-name .item-label { vertical-align: middle; }
+table.improve-table td.improve-cost { white-space: nowrap; }
+.improve-slotname { color: var(--muted); }
+table.improve-table .improve-slot-row .improve-slotname { display: inline-block; min-width: 120px; font-size: 12px; }
+.improve-locked td { color: var(--muted); }
+.improve-indent { padding-left: 126px !important; }

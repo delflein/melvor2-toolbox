@@ -1,0 +1,48 @@
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 0 0 16px; }
+.tab {
+  background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit;
+  padding: 8px 16px; cursor: pointer; margin-bottom: -1px;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+
+.bar { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; min-width: 40px; }
+.bar > div { height: 100%; background: var(--accent); border-radius: 3px; }
+.bar.ok > div { background: var(--ok); }
+.bar.muted > div { background: var(--muted); }
+
+.toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+.toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+.toggle .track { width: 30px; height: 16px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); position: relative; flex: none; }
+.toggle .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: left .12s; }
+.toggle input:checked + .track { background: var(--accent); border-color: var(--accent); }
+.toggle input:checked + .track::after { left: 16px; background: var(--accent-ink); }
+.toggle input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { background: var(--panel); color: var(--muted); border: 0; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: var(--panel-2); color: var(--text); }
+
+.item-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.item-label > span:not(.icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.expander-head { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; color: var(--text); font: inherit; padding: 4px 0; cursor: pointer; text-align: left; }
+.expander-head .chev { color: var(--muted); width: 12px; }
+.expander-body { padding: 4px 0 8px 18px; }
+
+.stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.stat-value { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.empty { padding: 8px 0; }
+
+/* Data tables used by skill tabs, bank, mastery. */
+table.data { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.data th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.data td { padding: 6px 8px; border-bottom: 1px solid var(--panel-2); vertical-align: middle; }
+table.data th.num, table.data td.num { text-align: right; }
+table.data tr.clickable { cursor: pointer; }
+table.data tr.clickable:hover td { background: var(--panel); }
+table.data tr.selected td { background: var(--panel-2); }
+table.data tr.locked td { color: var(--muted); }
+.pos { color: var(--ok); }
+.neg { color: var(--danger); }

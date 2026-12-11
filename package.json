@@ -1,0 +1,34 @@
+{
+  "name": "melvor2-toolbox",
+  "version": "1.0.0",
+  "description": "Planning toolbox for Melvor Idle 2",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "extract-gamedata": "node tools/extract-gamedata.ts",
+    "extract-icons": "node tools/extract-icons.ts",
+    "dump-save": "node tools/dump-save.ts",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "build-data": "node tools/build-data.ts"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.12",
+    "preact-render-to-string": "^6.8.4",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
+  },
+  "private": true,
+  "dependencies": {
+    "brotli-dec-wasm": "^2.3.2",
+    "idb-keyval": "^6.3.0",
+    "preact": "^11.3.0"
+  }
+}

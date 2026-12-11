@@ -1,0 +1,18 @@
+.friends { display: flex; flex-direction: column; gap: 14px; max-width: 1100px; }
+.friends h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.friends .card { max-width: none; margin: 0; }
+.friends-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.friends-total { display: flex; flex-direction: column; gap: 2px; }
+.friends-total .label { font-size: 12px; color: var(--muted); }
+.friends-total .vals { display: flex; gap: 10px; font-variant-numeric: tabular-nums; font-size: 15px; }
+.friends-total .vals .them { color: var(--muted); }
+.friends-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.friends-head .who { font-size: 18px; font-weight: 600; }
+.friends-skill { display: inline-flex; align-items: center; gap: 6px; }
+.friends-table td.sep, .friends-table th.sep { border-left: 1px solid var(--border); }
+.friends-table td.them { color: var(--muted); }
+.friends-picklist { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.friends-link { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.friends-link input { flex: 1; min-width: 0; font-size: 12px; }
+.friends-belt { columns: 2; margin: 0; padding-left: 18px; font-size: 13px; }
+.profiles .friends-link { flex-basis: 100%; }

@@ -1,0 +1,48 @@
+.skillpage-head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+.skillpage-head h1 { margin: 0; font-size: 22px; }
+.skillpage-prog { flex: 1; min-width: 220px; max-width: 420px; }
+.skillpage-prog .bar { margin-top: 4px; }
+.skillpage-sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.skillpage-mastery { font-size: 13px; font-variant-numeric: tabular-nums; }
+.skillpage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 10px; }
+table.skillpage-table th.sortable { cursor: pointer; user-select: none; }
+table.skillpage-table th.sortable:hover { color: var(--text); }
+.skillpage-sub-line { display: block; font-size: 12px; color: var(--muted); }
+.skillpage-src { font-size: 12px; color: var(--muted); padding-left: 12px; }
+.skillpage-action { display: inline-flex; align-items: center; gap: 8px; }
+.skillpage-search {
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 10px; font: inherit; width: 240px; max-width: 100%;
+}
+.skillpage-search:focus { outline: none; border-color: var(--accent); }
+
+/* Row detail */
+.skillpage-detail > td { background: var(--panel); padding: 14px 18px 18px; }
+.skillpage-detail a { color: inherit; text-decoration: none; }
+.skillpage-detail a:hover { text-decoration: underline; }
+.skillpage-detail h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.skillpage-h4-gap { margin-top: 18px !important; }
+.skillpage-keys { display: flex; flex-wrap: wrap; gap: 8px 32px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.skillpage-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px 36px; align-items: start; }
+.skillpage-detail-grid > section { min-width: 0; }
+
+/* compact key/value tables: label left, value right next to it */
+table.skillpage-kv { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.skillpage-kv td, table.skillpage-kv th { padding: 3px 0; vertical-align: baseline; }
+table.skillpage-kv td + td, table.skillpage-kv th + th { padding-left: 14px; }
+table.skillpage-kv td.num, table.skillpage-kv th.num { text-align: right; white-space: nowrap; }
+table.skillpage-kv th { font-weight: 500; font-size: 11px; color: var(--muted); text-align: left; }
+.skillpage-bd tr + tr td { border-top: 1px solid var(--panel-2); }
+.skillpage-bd-src-toggle { cursor: pointer; }
+.skillpage-bd-src-toggle:hover td { color: var(--accent); }
+.skillpage-chev { display: inline-block; width: 14px; color: var(--muted); font-size: 11px; }
+.skillpage-bd tr.skillpage-bd-src td { border-top: 0; font-size: 12.5px; color: var(--muted); padding: 1px 0; }
+.skillpage-bd tr.skillpage-bd-src td:first-child { padding-left: 14px; }
+.skillpage-items-head td { padding-top: 8px !important; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.skillpage-items td:first-child { width: 100%; }
+.skillpage-value { margin-top: 10px; border-top: 1px solid var(--border); }
+.skillpage-value tr:first-child td { padding-top: 6px; }
+.skillpage-net td { font-weight: 600; }
+.skillpage-notes { margin: 10px 0 0; padding-left: 16px; font-size: 12.5px; }
+.skillpage-more { background: none; border: 0; padding: 4px 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
+.skillpage-consumable { margin: 8px 0 0; font-size: 13px; }

@@ -1,0 +1,32 @@
+.dash { display: flex; flex-direction: column; gap: 14px; max-width: 1200px; }
+.dash h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.dash .card { max-width: none; margin: 0; }
+.dash-fc-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dash-fc-name { font-size: 16px; font-weight: 600; }
+.dash-fc-status { margin-left: auto; }
+.dash-fc-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 10px; }
+.dash-fc-cols h3 { font-size: 12px; margin: 0 0 4px; color: var(--muted); font-weight: 500; }
+.dash-fc-cols ul { list-style: none; margin: 0; padding: 0; }
+.dash-fc-cols li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.dash-fc-cols li .num { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dash-limiting { color: var(--accent); font-weight: 600; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.dash-tile { display: block; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; color: var(--text); text-decoration: none; }
+.dash-tile:hover { border-color: var(--accent); }
+.dash-tile-top { display: flex; align-items: center; gap: 6px; }
+.dash-tile-top .lvl { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.dash-tile .bar { margin: 5px 0 3px; }
+.dash-tile-m { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+.dash-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 900px) { .dash-row { grid-template-columns: 1fr; } }
+.dash-goal { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.dash-goal:first-of-type { border-top: 0; }
+.dash-goal-body { flex: 1; min-width: 0; }
+.dash-goal-title { font-weight: 600; }
+.dash-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; align-self: flex-start; }
+.dash-x:hover { color: var(--text); }
+.dash-link-btn { background: none; border: 0; color: var(--muted); cursor: pointer; text-decoration: underline; font-size: 12px; padding: 0; }
+.dash-prog ul { list-style: none; margin: 4px 0 8px; padding: 0; }
+.dash-prog li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.dash-prog li .num { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dash-prog h3 { font-size: 12px; margin: 8px 0 2px; color: var(--muted); font-weight: 500; }
