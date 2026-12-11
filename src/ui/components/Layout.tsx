@@ -8,6 +8,7 @@ import { Icon } from './Icon.tsx';
 import { REPO_URL } from '../../legal.ts';
 import '../pages/legal.css';
 import { SearchBox } from './SearchBox.tsx';
+import { HistoryNav } from './HistoryNav.tsx';
 
 function NavLink(props: { href: string; active: boolean; children: ComponentChildren; onClick: () => void }) {
   return (
@@ -35,6 +36,7 @@ export function Layout(props: { route: Route; children: ComponentChildren }) {
         <a class="brand" href={hrefFor.dashboard()}>
           Melvor Toolbox
         </a>
+        {app.desktop && <HistoryNav />}
         <SearchBox />
         <div class="who">
           {meta ? (

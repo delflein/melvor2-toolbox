@@ -36,6 +36,9 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 .who { margin-left: auto; display: flex; gap: 12px; align-items: baseline; min-width: 0; }
 .who .char { font-weight: 600; color: var(--text); }
 .age { color: var(--muted); font-size: 13px; }
+.history-nav { display: inline-flex; gap: 4px; }
+.history-nav .btn { min-width: 30px; padding: 2px 8px; }
+.history-nav .btn:disabled { opacity: .35; cursor: default; }
 .update-link { color: var(--ok); font-size: 13px; white-space: nowrap; }
 .burger { display: none; background: none; border: 0; color: var(--text); font-size: 22px; cursor: pointer; padding: 0; }
 
