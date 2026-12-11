@@ -33,6 +33,9 @@
 .mastery-also-name { min-width: 0; }
 .mastery-chip { justify-self: start; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
 .mastery-path .mastery-leg th { padding-top: 8px; font-weight: 600; vertical-align: top; }
-.mastery-path .mastery-leg-task td:first-child { padding-left: 26px; }
+.mastery-path .mastery-leg-task td:first-child { padding-left: 44px; }
 .mastery-path .mastery-path-total th { border-top: 1px solid var(--border); padding-top: 6px; vertical-align: top; }
 .mastery-tip { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.mastery-leg-btn .chev { color: var(--muted); width: 12px; }
+.mastery-leg-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.mastery-later { margin-left: 8px; font-size: 12px; cursor: help; }

@@ -27,32 +27,72 @@ function PathTime(props: { spread?: TimeSpread | undefined; hours: number }) {
   );
 }
 
-function PathTable(props: { path: CheapestPath }) {
+type PathLeg = CheapestPath['legs'][number];
+type PathStep = PathLeg['steps'][number];
+
+/** The leg's tasks with the tiers of one chain folded together: next tier first, then the later ones. */
+export function legTasks(steps: readonly PathStep[], chainOf: ReadonlyMap<string, string>): { next: PathStep; later: PathStep[] }[] {
+  const byChain = new Map<string, { next: PathStep; later: PathStep[] }>();
+  for (const s of [...steps].sort((x, y) => x.hours - y.hours)) {
+    const k = chainOf.get(s.taskId) ?? s.taskId;
+    const g = byChain.get(k);
+    if (g) g.later.push(s);
+    else byChain.set(k, { next: s, later: [] });
+  }
+  return [...byChain.values()];
+}
+
+const stepTime = (s: PathStep) => (s.spread ? `~${hrs(s.spread.mean)}` : hrs(s.hours));
+
+function LegRows(props: { leg: PathLeg; open: boolean; view: View; chainOf: Map<string, string>; targetOf: Map<string, number | undefined> }) {
+  const { leg: l, targetOf } = props;
+  const [open, setOpen] = useViewState(`skill:${props.view.skill}:mastery:leg:${l.rowId}`, props.open);
+  return (
+    <>
+      <tr class="mastery-leg">
+        <th>
+          <button class="mastery-leg-btn" onClick={() => setOpen(!open)} aria-expanded={open}>
+            <span class="chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
+            <ItemLabel name={l.rowName} icon={l.rowIcon} />
+          </button>
+        </th>
+        <th class="num">{fmtNum(l.points)} pts</th>
+        <th class="num"><PathTime spread={l.spread} hours={l.hours} /></th>
+      </tr>
+      {l.bankShort && (
+        <tr class="mastery-leg-task">
+          <td colSpan={3} class="neg">
+            Bank runs short of {l.bankShort.name}: needs {fmtNum(Math.ceil(l.bankShort.need))}, {fmtNum(Math.floor(l.bankShort.have))} left after the actions above
+          </td>
+        </tr>
+      )}
+      {open && legTasks(l.steps, props.chainOf).map(({ next, later }) => (
+        <tr key={next.taskId} class="mastery-leg-task">
+          <td>
+            {next.name}
+            {later.length > 0 && (
+              <span class="muted mastery-later" title={later.map((s) => `${s.name}: ${fmtNum(s.points)} pts, ${stepTime(s)}`).join('\n')}>
+                then {later.map((s) => { const t = targetOf.get(s.taskId); return t != null ? fmtNum(t) : s.name; }).join(', ')}
+              </span>
+            )}
+          </td>
+          <td class="num muted">{fmtNum(next.points)} pts</td>
+          <td class="num muted"><PathTime spread={next.spread} hours={next.hours} /></td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function PathTable(props: { path: CheapestPath; view: View }) {
   const p = props.path;
+  const tiers = props.view.chains.flatMap((c) => c.tiers.map((t) => ({ chain: c.id, t })));
+  const chainOf = new Map(tiers.map(({ chain, t }) => [t.id, chain] as const));
+  const targetOf = new Map(tiers.map(({ t }) => [t.id, t.target] as const));
   return (
     <table class="mastery-path">
       <tbody>
-        {p.legs.map((l) => [
-          <tr key={l.rowId} class="mastery-leg">
-            <th><ItemLabel name={l.rowName} icon={l.rowIcon} /></th>
-            <th class="num">{fmtNum(l.points)} pts</th>
-            <th class="num"><PathTime spread={l.spread} hours={l.hours} /></th>
-          </tr>,
-          ...(l.bankShort ? [
-            <tr key={`${l.rowId}:bank`} class="mastery-leg-task">
-              <td colSpan={3} class="neg">
-                Bank runs short of {l.bankShort.name}: needs {fmtNum(Math.ceil(l.bankShort.need))}, {fmtNum(Math.floor(l.bankShort.have))} left after the actions above
-              </td>
-            </tr>,
-          ] : []),
-          ...l.steps.map((s) => (
-            <tr key={`${l.rowId}:${s.taskId}`} class="mastery-leg-task">
-              <td>{s.name}</td>
-              <td class="num muted">{fmtNum(s.points)} pts</td>
-              <td class="num muted"><PathTime spread={s.spread} hours={s.hours} /></td>
-            </tr>
-          )),
-        ])}
+        {p.legs.map((l, i) => <LegRows key={l.rowId} leg={l} open={i === 0} view={props.view} chainOf={chainOf} targetOf={targetOf} />)}
         {p.legs.length > 1 && (
           <tr class="mastery-path-total">
             <th>Total</th>
@@ -91,7 +131,7 @@ function Header(props: { view: View }) {
           {path.steps.length === 0 ? (
             <p class="muted">{path.missing > 0 ? 'No task with a time estimate adds points right now.' : 'Nothing missing.'}</p>
           ) : (
-            <PathTable path={path} />
+            <PathTable path={path} view={props.view} />
           )}
           {!path.reachable && path.steps.length > 0 && (
             <p class="mastery-note">Reaches {fmtNum(path.points)} of {fmtNum(path.missing)} points; the other tasks have no time estimate.</p>

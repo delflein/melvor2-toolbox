@@ -3,6 +3,7 @@ import { fixturesAvailable, loadFixtures, renderWithApp } from './helpers/render
 import { rateContextFor } from '../src/ui/state/engine.ts';
 import { computeMastery } from '../src/engine/mastery.ts';
 import { MasteryTab } from '../src/ui/pages/skill/MasteryTab.tsx';
+import { legTasks } from '../src/ui/pages/skill/mastery/MasteryView.tsx';
 import { chainRows } from '../src/ui/pages/skill/mastery/logic.ts';
 
 const SKILLS = ['MelvorBase:Smithing', 'MelvorBase:Runecrafting', 'MelvorBase:Woodcutting'];
@@ -97,6 +98,20 @@ describe.skipIf(!fixturesAvailable())('cheapest path render', async () => {
   const fx = (await loadFixtures())!;
   const rc = rateContextFor(fx.data, fx.live);
   for (const skill of ['MelvorBase:Thieving', 'MelvorBase:Woodcutting']) {
+    it(`${skill}: tiers of one task share a row, only the first action is open`, () => {
+      const view = computeMastery(rc, skill)!;
+      const path = view.header.path!;
+      const chainOf = new Map(view.chains.flatMap((c) => c.tiers.map((t) => [t.id, c.id] as const)));
+      const html = renderWithApp(<MasteryTab skillId={skill} />, fx, { player: fx.live });
+      for (const l of path.legs) {
+        const rows = legTasks(l.steps, chainOf);
+        expect(new Set(rows.map((r) => chainOf.get(r.next.taskId))).size).toBe(rows.length);
+        expect(rows.reduce((n, r) => n + 1 + r.later.length, 0)).toBe(l.steps.length);
+        for (const r of rows) for (const s of r.later) expect(s.hours).toBeGreaterThanOrEqual(r.next.hours);
+      }
+      const shown = legTasks(path.legs[0]!.steps, chainOf).length + path.legs.filter((l) => l.bankShort).length;
+      expect(html.match(/class="mastery-leg-task"/g)?.length).toBe(shown);
+    });
     it(`${skill}: one block per action, random drops with a range`, () => {
       const path = computeMastery(rc, skill)!.header.path!;
       const html = renderWithApp(<MasteryTab skillId={skill} />, fx, { player: fx.live });
