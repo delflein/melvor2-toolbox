@@ -26,3 +26,4 @@
 .mastery-combo { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(120px, 1.2fr) 80px 90px 110px; gap: 10px; align-items: center; width: 100%; font-variant-numeric: tabular-nums; }
 .mastery-combo .num { text-align: right; }
 .mastery-also { color: var(--accent); }
+.mastery-also-head { margin: 8px 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
