@@ -102,3 +102,23 @@ describe.skipIf(!fixturesAvailable())('mastery tab render', async () => {
     expect(html).toContain('no Mastery Guild');
   });
 });
+
+describe.skipIf(!fixturesAvailable())('cheapest path render', async () => {
+  if (!fixturesAvailable()) return;
+  const fx = (await loadFixtures())!;
+  const rc = rateContextFor(fx.data, fx.live);
+  for (const skill of ['MelvorBase:Thieving', 'MelvorBase:Woodcutting']) {
+    it(`${skill}: one block per action, random drops with a range`, () => {
+      const path = computeMastery(rc, skill)!.header.path!;
+      const html = renderWithApp(<MasteryTab skillId={skill} />, fx, { player: fx.live });
+      clean(html);
+      for (const l of path.legs) expect(html).toContain(esc(l.rowName));
+      expect(html.match(/class="mastery-leg"/g)?.length).toBe(path.legs.length);
+      if (path.spread) {
+        expect(html).toContain('Drops are random');
+        expect(html).toContain('class="mastery-range"');
+      }
+      if (path.oneByOneHours > path.totalHours * 1.02) expect(html).toContain('One task at a time instead');
+    });
+  }
+});

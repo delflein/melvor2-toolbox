@@ -159,7 +159,7 @@ function MasteryTasks(props: { tasks: RowTaskAdvance[] }) {
 
 export function RowDetail(props: { rc: RateContext; skillId: string; row: ActionRate }) {
   const { rc, row } = props;
-  const mastery = useMemo(() => computeMastery(rc, props.skillId), [rc, props.skillId]);
+  const mastery = useMemo(() => computeMastery(rc, props.skillId, { path: false }), [rc, props.skillId]);
   const tasks: RowTaskAdvance[] = mastery?.rowTasks[row.actionId] ?? [];
   const itemName = (id: string) => rc.ix.items.get(id)?.name ?? id.replace(/^.*:/, '');
   const costs = Object.entries(row.currencyCostPerAction ?? {});

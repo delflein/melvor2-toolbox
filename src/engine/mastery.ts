@@ -21,10 +21,12 @@
  *  - A task whose `linkedTask` progresses raises its own progress to at least the linked task's (shared counter along a
  *    chain), so the time to reach tier k is the time for its own remaining count, not the sum of lower tiers.
  *
- * Cheapest path (see `CheapestPath`): tasks are treated as independent EXCEPT that tiers of one chain with the same
- * goal share their counter. Concurrent progress (one craft advancing several tasks of different chains) is NOT
- * credited, so the summed time is an upper bound. The minimum over "which chain prefixes to finish" is found exactly by
- * dynamic programming (group knapsack: minimise hours subject to points >= missing), not by a greedy heuristic.
+ * Cheapest path (see `CheapestPath`): a plan is "how long to stay on which action". Every open task advanced by an
+ * action finishes while staying there, so tasks sharing an action are done together (time on an action = its slowest
+ * planned task). Found by a greedy search with pruning, seeded with the exact one-task-after-another optimum (group
+ * knapsack DP), so it is never worse than that. Progress a task makes on another action of the plan is not added up,
+ * so the time is an upper bound. "Gain N items" tasks with a drop chance below one per action are random: the plan
+ * is simulated (seeded) for a median and a 10-90 % range.
  */
 import type { GameData, MasteryBonus, MasteryGoal, MasteryTask, ModifierValue } from '../data/types.ts';
 import { allRecipeRows } from '../data/load.ts';
@@ -39,6 +41,8 @@ import { expectedHitsPerCut } from './rates/woodcutting.ts';
 export interface MasteryOptions {
   /** Limit each task's best action to rows the current bank can make (and check the bank can finish the task). */
   bankOnly?: boolean;
+  /** Compute the cheapest path (default true). Callers that only need `rowTasks` or task estimates skip it. */
+  path?: boolean;
 }
 
 /** One way (action row) to advance a task, with the numbers behind the ETA. */
@@ -135,6 +139,8 @@ export interface RowTaskAdvance {
   remaining: number;
   /** Actions of this row needed to finish the task on its own. */
   actionsToFinish: number;
+  /** Random drops: expected drop events per action (perAction / eventsPerAction = items per drop). */
+  eventsPerAction?: number;
   approx?: string;
 }
 
@@ -189,20 +195,48 @@ export interface RankView {
 export interface PathStep {
   taskId: string;
   name: string;
-  /** Points this step adds (for a chain prefix: the tier's own points). */
+  /** Points of the task. */
   points: number;
-  /** Hours attributed to this step (0 for lower tiers finished by the same counter). */
+  /** Expected hours on the step's action until this task is done (tasks of one action run in parallel). */
   hours: number;
   rowName: string;
   rowId: string;
+  /** Random drop (finish time varies a lot). */
+  random?: boolean;
+}
+
+/** 10 / 50 / 90 % quantiles and the mean of a simulated duration, in hours. */
+export interface TimeSpread { p10: number; p50: number; p90: number; mean: number }
+
+/** One action of the plan: stay on it for `hours`; its tasks finish along the way. */
+export interface PathLeg {
+  rowId: string;
+  rowName: string;
+  rowIcon?: string;
+  /** Expected-rate hours on this action (until its slowest planned task is done). */
+  hours: number;
+  points: number;
+  steps: PathStep[];
+  /** Set when a task of the leg is a random drop. */
+  spread?: TimeSpread;
+  /** Bank-only: an input runs short when the legs are done in this order (shared inputs added up). */
+  bankShort?: { item: string; name: string; need: number; have: number };
 }
 
 export interface CheapestPath {
   /** Missing points to the next rank. */
   missing: number;
+  /** Flat list of the planned tasks (legs in order). */
   steps: PathStep[];
+  /** The plan, one leg per action. */
+  legs: PathLeg[];
   points: number;
+  /** Sum of the legs' hours at expected rates. */
   totalHours: number;
+  /** Simulated total when some task is a random drop. */
+  spread?: TimeSpread;
+  /** The best plan doing tasks strictly one after another (for comparison). */
+  oneByOneHours: number;
   /** False when the estimable open tasks do not add up to the missing points (steps then give the max reachable). */
   reachable: boolean;
   /** Open tasks left out because they have no estimate / are blocked / not feasible with the bank. */
@@ -443,7 +477,7 @@ function describeRequirement(rc: RateContext, skill: string, g: Goal): string {
 
 // ------------------------------------------------------------------------------------------------ goal -> action metric
 
-interface Match { perAction: number; unit: string; approx?: string }
+interface Match { perAction: number; unit: string; approx?: string; eventsPerAction?: number }
 
 /** Everything a goal handler needs about the skill; stat lookups are cached per (row, stat). */
 interface Env {
@@ -557,7 +591,8 @@ function matchGoal(env: Env, g: Goal, row: ActionRate): Match | null {
     }
     case 'ItemGained': {
       const q = row.outputsPerAction.find((o) => o.item === g.item)?.quantity ?? 0;
-      return q > 0 ? { perAction: q, unit: 'items gained', approx: 'Expected quantity of the item per action (drops with tiny chances give long estimates).' } : null;
+      const ev = row.dropEventsPerAction?.[g.item as string];
+      return q > 0 ? { perAction: q, unit: 'items gained', approx: 'Expected quantity of the item per action (drops with tiny chances give long estimates).', ...(ev && ev > 0 ? { eventsPerAction: ev } : {}) } : null;
     }
     case 'FiremakingBurnRecipe':
       return row.actionId === g.recipe ? { perAction: 1, unit: 'burns' } : null;
@@ -737,7 +772,7 @@ export function computeMastery(rc: RateContext, skillId: string, opts: MasteryOp
       cands.push({ row, m, perHour: m.perAction * row.actionsPerHour });
       (rowTasks[row.actionId] ??= []).push({
         taskId: task.id, name: base.name, points, perAction: m.perAction, unit: m.unit, remaining: remaining!,
-        actionsToFinish: remaining! / m.perAction, approx: m.approx,
+        actionsToFinish: remaining! / m.perAction, approx: m.approx, ...(m.eventsPerAction ? { eventsPerAction: m.eventsPerAction } : {}),
       });
     }
     if (!cands.length) {
@@ -825,7 +860,7 @@ export function computeMastery(rc: RateContext, skillId: string, opts: MasteryOp
   const nextRank = nxt ? { ...rankView(nxt), missing: Math.max(0, pointsForRank(guild.totalPoints, nxt.pointPercentRequired) - guild.points) } : null;
 
   const openTasks = [...views.values()].filter((v) => v.status !== 'done' && v.target != null && (v.remaining ?? 0) > 0);
-  const path = nextRank ? cheapestPath(nextRank.missing, chains, bankOnly) : null;
+  const path = nextRank && opts.path !== false ? cheapestPath(nextRank.missing, chains, bankOnly, rows, rowTasks, views, player.bank.totals, rc) : null;
   const combos = craftCombos(rows, rowTasks, views, bankOnly);
 
   return {
@@ -907,7 +942,7 @@ interface ChainOption { points: number; hours: number; steps: PathStep[] }
  * goals of the tiers share one counter (same goal except the target), else the sum of the tiers' times.
  * Group knapsack DP over chains: dp[j] = least hours to gain at least j points.
  */
-function cheapestPath(missing: number, chains: MasteryChain[], bankOnly: boolean): CheapestPath {
+function oneByOnePath(missing: number, chains: MasteryChain[], bankOnly: boolean): { steps: PathStep[]; reachable: boolean; excludedTasks: number; excludedPoints: number } {
   const usable = (v: MasteryTaskView): boolean => !!v.estimate && !v.estimate.locked && !v.blocked && (!bankOnly || v.bank?.feasible === true);
   let excludedTasks = 0, excludedPoints = 0;
   const groups: ChainOption[][] = [];
@@ -971,17 +1006,258 @@ function cheapestPath(missing: number, chains: MasteryChain[], bankOnly: boolean
     if (p) { steps.push(...p.opt.steps); j = p.from; }
   }
   steps.reverse();
+  return { steps, reachable, excludedTasks, excludedPoints };
+}
+
+/** A task that can be finished on an action: expected hours there, and what the simulation needs. */
+/** A task finishable on one action. Random drops: `chance` = drop events per action, `qty` = items per drop; `counter` = goal key (tiers sharing a counter). */
+interface LegTask { taskId: string; name: string; points: number; hours: number; remaining: number; random: boolean; chance: number; qty: number; counter: string }
+interface LegRow { row: ActionRate; tasks: LegTask[]; breaks: number[] }
+
+const EPS = 1e-9;
+
+/**
+ * Cheapest plan with tasks of one action done together (see the module comment). `H` = hours per action; a task is
+ * gained when some action of the plan finishes it within its hours.
+ */
+function cheapestPath(
+  missing: number, chains: MasteryChain[], bankOnly: boolean,
+  rows: readonly ActionRate[], rowTasks: Record<string, RowTaskAdvance[]>, views: Map<string, MasteryTaskView>,
+  bank: Readonly<Record<string, number>>, rc: RateContext,
+): CheapestPath {
+  const base = oneByOnePath(missing, chains, bankOnly);
+  const oneByOneHours = base.steps.reduce((s, x) => s + x.hours, 0);
+  const usable = (v: MasteryTaskView | undefined): v is MasteryTaskView =>
+    !!v && v.status !== 'done' && !!v.estimate && !v.estimate.locked && !v.blocked && (!bankOnly || v.bank?.feasible === true);
+
+  const legRows: LegRow[] = [];
+  for (const row of rows) {
+    const adv = rowTasks[row.actionId];
+    if (!adv || !row.unlocked || !(row.actionsPerHour > 0) || (bankOnly && !row.bank.canMake)) continue;
+    const tasks: LegTask[] = [];
+    for (const a of adv) {
+      const v = views.get(a.taskId);
+      if (!usable(v) || !(a.points > 0) || (bankOnly && a.actionsToFinish > row.bank.actionsPossible + EPS)) continue;
+      const hours = a.actionsToFinish / row.actionsPerHour;
+      if (!Number.isFinite(hours)) continue;
+      const chance = a.eventsPerAction ?? a.perAction;
+      tasks.push({
+        taskId: a.taskId, name: a.name, points: a.points, hours, remaining: a.remaining,
+        random: v.goalType === 'MelvorBase:ItemGained' && chance < 1,
+        chance, qty: chance > 0 ? a.perAction / chance : 1, counter: v.goalKey ?? a.taskId,
+      });
+    }
+    if (!tasks.length) continue;
+    tasks.sort((x, y) => x.hours - y.hours);
+    legRows.push({ row, tasks, breaks: [...new Set(tasks.map((t) => t.hours))] });
+  }
+
+  const taskPoints = new Map<string, number>();
+  for (const lr of legRows) for (const t of lr.tasks) taskPoints.set(t.taskId, t.points);
+  const allPoints = [...taskPoints.values()].reduce((a, b) => a + b, 0);
+  const need = Math.min(Math.max(0, Math.ceil(missing)), allPoints);
+
+  const gainedBy = (H: number[]): Set<string> => {
+    const got = new Set<string>();
+    legRows.forEach((lr, i) => { for (const t of lr.tasks) if (t.hours <= H[i]! + EPS) got.add(t.taskId); });
+    return got;
+  };
+  const pointsOf = (got: Set<string>) => [...got].reduce((s, id) => s + (taskPoints.get(id) ?? 0), 0);
+  const cost = (H: number[]) => H.reduce((a, b) => a + b, 0);
+
+  /** Lower an action's hours to an earlier breakpoint (or 0) while the plan keeps enough points. */
+  const prune = (H: number[]): number[] => {
+    const h = H.slice();
+    for (let improved = true; improved;) {
+      improved = false;
+      let best: { i: number; to: number; save: number } | null = null;
+      legRows.forEach((lr, i) => {
+        if (h[i]! <= 0) return;
+        for (const b of [0, ...lr.breaks.filter((x) => x < h[i]! - EPS)]) {
+          const trial = h.slice();
+          trial[i] = b;
+          if (pointsOf(gainedBy(trial)) >= need && (!best || h[i]! - b > best.save)) best = { i, to: b, save: h[i]! - b };
+        }
+      });
+      if (best) { h[(best as { i: number }).i] = (best as { to: number }).to; improved = true; }
+    }
+    return h;
+  };
+
+  // Seed 1: the one-by-one optimum, each task on its own best action.
+  const fromBase = legRows.map(() => 0);
+  for (const st of base.steps) {
+    const i = legRows.findIndex((lr) => lr.row.actionId === st.rowId);
+    const t = i >= 0 ? legRows[i]!.tasks.find((x) => x.taskId === st.taskId) : undefined;
+    if (t) fromBase[i] = Math.max(fromBase[i]!, t.hours);
+  }
+  // Seed 2: greedy, most new points per extra hour.
+  const greedy = legRows.map(() => 0);
+  for (let got = gainedBy(greedy); pointsOf(got) < need;) {
+    let pick: { i: number; to: number; ratio: number } | null = null;
+    legRows.forEach((lr, i) => {
+      for (const b of lr.breaks) {
+        if (b <= greedy[i]! + EPS) continue;
+        const gain = lr.tasks.filter((t) => t.hours <= b + EPS && !got.has(t.taskId)).reduce((s, t) => s + t.points, 0);
+        const ratio = gain / Math.max(EPS, b - greedy[i]!);
+        if (gain > 0 && (!pick || ratio > pick.ratio)) pick = { i, to: b, ratio };
+      }
+    });
+    if (!pick) break;
+    greedy[(pick as { i: number }).i] = (pick as { to: number }).to;
+    got = gainedBy(greedy);
+  }
+  const plans = [prune(greedy), ...(pointsOf(gainedBy(fromBase)) >= need ? [prune(fromBase)] : [])];
+  const H = plans.reduce((a, b) => (cost(b) < cost(a) - EPS ? b : a));
+
+  // Legs: each gained task on the planned action that finishes it soonest.
+  const owner = new Map<string, { i: number; t: LegTask }>();
+  legRows.forEach((lr, i) => {
+    if (!(H[i]! > 0)) return;
+    for (const t of lr.tasks) {
+      if (t.hours > H[i]! + EPS) continue;
+      const cur = owner.get(t.taskId);
+      if (!cur || t.hours < cur.t.hours) owner.set(t.taskId, { i, t });
+    }
+  });
+  const built: { leg: PathLeg; aph: number; tasks: LegTask[] }[] = [];
+  legRows.forEach((lr, i) => {
+    const mine = [...owner.values()].filter((o) => o.i === i).map((o) => o.t);
+    if (!mine.length) return;
+    const steps = mine.map((t): PathStep => ({
+      taskId: t.taskId, name: t.name, points: t.points, hours: t.hours, rowName: lr.row.name, rowId: lr.row.actionId,
+      ...(t.random ? { random: true } : {}),
+    }));
+    built.push({
+      leg: {
+        rowId: lr.row.actionId, rowName: lr.row.name, ...(lr.row.icon ? { rowIcon: lr.row.icon } : {}),
+        hours: Math.max(...mine.map((t) => t.hours)), points: mine.reduce((s, t) => s + t.points, 0), steps,
+      },
+      aph: lr.row.actionsPerHour,
+      tasks: mine,
+    });
+  });
+  // Most points per hour first.
+  built.sort((a, b) => b.leg.points / Math.max(EPS, b.leg.hours) - a.leg.points / Math.max(EPS, a.leg.hours));
+  const legs = built.map((b) => b.leg);
+
+  // Bank-only: the legs one after another from one bank (each action alone was checked above).
+  if (bankOnly) {
+    const left = new Map<string, number>();
+    for (const b of built) {
+      const row = legRows.find((lr) => lr.row.actionId === b.leg.rowId)!.row;
+      const actions = b.leg.hours * row.actionsPerHour;
+      for (const inp of row.inputsPerAction) {
+        const have = left.get(inp.item) ?? bank[inp.item] ?? 0;
+        const need = inp.quantity * actions;
+        if (need > have + 1e-6 && !b.leg.bankShort) b.leg.bankShort = { item: inp.item, name: rc.ix.items.get(inp.item)?.name ?? inp.item, need, have };
+        left.set(inp.item, Math.max(0, have - need));
+      }
+    }
+  }
+
+  let spread: TimeSpread | undefined;
+  if (built.some((b) => b.tasks.some((t) => t.random))) {
+    const sim = simulatePlan(built.map((b) => ({ aph: b.aph, tasks: b.tasks })));
+    legs.forEach((l, k) => { if (l.steps.some((s) => s.random)) l.spread = sim.legs[k]; });
+    spread = sim.total;
+  }
+  const steps = legs.flatMap((l) => l.steps);
   const points = steps.reduce((s, x) => s + x.points, 0);
+  let excludedTasks = 0, excludedPoints = 0;
+  for (const ch of chains) for (const v of ch.tiers) if (v.status !== 'done' && !usable(v as MasteryTaskView | undefined)) { excludedTasks++; excludedPoints += v.points; }
   return {
     missing,
     steps,
+    legs,
     points,
-    totalHours: steps.reduce((s, x) => s + x.hours, 0),
-    reachable,
+    totalHours: legs.reduce((s, l) => s + l.hours, 0),
+    ...(spread ? { spread } : {}),
+    oneByOneHours,
+    reachable: points >= missing,
     excludedTasks,
     excludedPoints,
-    method: 'Exact minimum over which tasks to finish (tiers of a chain with the same goal share one counter). Tasks are timed one after another on their own best action; a craft that advances several tasks at once is not credited, so the real time is at most this.',
+    method: 'Tasks on the same action are done together: the time on an action lasts until its slowest task is done. Progress a task makes on another action of the plan is not added up, so at average rates the real time is at most this.',
   };
+}
+
+// ------------------------------------------------------------------------------------------------ simulation
+
+const SIM_RUNS = 2000;
+
+/** Small seeded PRNG (mulberry32): the same save always shows the same range. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Standard normal sample (Box-Muller). */
+function normal(r: () => number): number {
+  return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+}
+
+/** Actions until `n` successes of chance `p` each (negative binomial, counting the successes). */
+export function actionsForDrops(n: number, p: number, r: () => number): number {
+  if (n <= 0) return 0;
+  if (p >= 1) return n;
+  if (n > 50) {
+    const mean = n / p;
+    return Math.max(n, mean + normal(r) * (Math.sqrt(n * (1 - p)) / p));
+  }
+  const lq = Math.log1p(-p);
+  if (!(lq < 0)) return n / p;
+  let k = 0;
+  for (let i = 0; i < n; i++) k += Math.max(1, Math.ceil(Math.log(1 - r()) / lq));
+  return k;
+}
+
+function quantiles(xs: number[]): TimeSpread {
+  const s = xs.slice().sort((a, b) => a - b);
+  const q = (p: number) => s[Math.min(s.length - 1, Math.floor(p * s.length))]!;
+  return { p10: q(0.1), p50: q(0.5), p90: q(0.9), mean: s.reduce((a, b) => a + b, 0) / s.length };
+}
+
+export interface SimTask { hours: number; random: boolean; remaining: number; chance: number; qty: number; counter: string }
+
+/**
+ * Each leg lasts until its slowest task is done. A random task needs ceil(remaining / qty) drops at `chance` drops per
+ * action (negative binomial); tiers sharing a counter are drawn cumulatively (the bigger tier waits for the further
+ * drops only). Drops of different items are taken as independent. Other tasks take their expected time.
+ */
+export function simulatePlan(legs: { aph: number; tasks: SimTask[] }[], runs = SIM_RUNS): { total: TimeSpread; legs: TimeSpread[] } {
+  const r = rng(0x5eed);
+  const prepared = legs.map((l) => {
+    const fixed = Math.max(0, ...l.tasks.filter((t) => !t.random).map((t) => t.hours));
+    const groups = new Map<string, { chance: number; drops: number[] }>();
+    for (const t of l.tasks) {
+      if (!t.random) continue;
+      const g = groups.get(t.counter) ?? { chance: t.chance, drops: [] };
+      g.drops.push(Math.max(1, Math.ceil((t.remaining - EPS) / Math.max(EPS, t.qty))));
+      groups.set(t.counter, g);
+    }
+    // per counter: the largest target, drawn as increments over the smaller ones (only the largest matters for the max)
+    const counters = [...groups.values()].map((g) => ({ chance: g.chance, drops: Math.max(...g.drops) }));
+    return { aph: l.aph, fixed, counters };
+  });
+  const per: number[][] = legs.map(() => []);
+  const total: number[] = [];
+  for (let k = 0; k < runs; k++) {
+    let sum = 0;
+    prepared.forEach((l, i) => {
+      let h = l.fixed;
+      for (const c of l.counters) h = Math.max(h, actionsForDrops(c.drops, c.chance, r) / l.aph);
+      per[i]!.push(h);
+      sum += h;
+    });
+    total.push(sum);
+  }
+  return { total: quantiles(total), legs: per.map(quantiles) };
 }
 
 /** Non-empty when all tiers have the same goal (except target), i.e. they share one progress counter. */

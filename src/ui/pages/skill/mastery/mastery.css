@@ -35,3 +35,7 @@
 .mastery-also-row.slow { opacity: .55; }
 .mastery-also-name { min-width: 0; }
 .mastery-chip { justify-self: start; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.mastery-path .mastery-leg th { padding-top: 8px; font-weight: 600; vertical-align: top; }
+.mastery-path .mastery-leg-task td:first-child { padding-left: 26px; }
+.mastery-path .mastery-path-total th { border-top: 1px solid var(--border); padding-top: 6px; vertical-align: top; }
+.mastery-range { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }

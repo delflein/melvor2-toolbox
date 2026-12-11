@@ -1,4 +1,4 @@
-import type { CraftCombo, MasteryTaskView, MasteryView as View, TaskEstimate } from '../../../../engine/mastery.ts';
+import type { CheapestPath, CraftCombo, MasteryTaskView, MasteryView as View, TaskEstimate, TimeSpread } from '../../../../engine/mastery.ts';
 import { Bar, Empty, Expander, ItemLabel, Segmented, Stat, Toggle } from '../../../components/kit.tsx';
 import { fmtHours, fmtNum, fmtPct } from '../../../format.ts';
 import { chainRows, SORT_OPTIONS, type ChainRow, type MasterySort } from './logic.ts';
@@ -14,6 +14,53 @@ function Approx(props: { text?: string }) {
 
 function progressText(t: MasteryTaskView): string {
   return t.target != null ? `${fmtNum(t.progress ?? 0)} / ${fmtNum(t.target)}` : '—';
+}
+
+/** "15 min – 1 h 29 min": the middle 8 in 10 simulated runs. */
+const range = (s: TimeSpread) => `${hrs(s.p10)} – ${hrs(s.p90)}`;
+
+function PathTable(props: { path: CheapestPath }) {
+  const p = props.path;
+  return (
+    <table class="mastery-path">
+      <tbody>
+        {p.legs.map((l) => [
+          <tr key={l.rowId} class="mastery-leg">
+            <th><ItemLabel name={l.rowName} icon={l.rowIcon} /></th>
+            <th class="num">{fmtNum(l.points)} pts</th>
+            <th class="num" title={l.spread ? `At average drop rates. 8 in 10 simulated runs take ${range(l.spread)} (median ${hrs(l.spread.p50)}).` : undefined}>
+              {hrs(l.hours)}
+              {l.spread && <div class="mastery-range">{range(l.spread)}</div>}
+            </th>
+          </tr>,
+          ...(l.bankShort ? [
+            <tr key={`${l.rowId}:bank`} class="mastery-leg-task">
+              <td colSpan={3} class="neg">
+                Bank runs short of {l.bankShort.name}: needs {fmtNum(Math.ceil(l.bankShort.need))}, {fmtNum(Math.floor(l.bankShort.have))} left after the actions above
+              </td>
+            </tr>,
+          ] : []),
+          ...l.steps.map((s) => (
+            <tr key={`${l.rowId}:${s.taskId}`} class="mastery-leg-task">
+              <td>{s.name}</td>
+              <td class="num muted">{fmtNum(s.points)} pts</td>
+              <td class="num muted" title={s.random ? 'Random drop: at the average drop rate' : undefined}>
+                {s.hours < l.hours - 1e-9 ? `done at ${s.random ? '~' : ''}${hrs(s.hours)}` : s.random ? 'slowest, random' : 'slowest'}
+              </td>
+            </tr>
+          )),
+        ])}
+        <tr class="mastery-path-total">
+          <th>Total</th>
+          <th class="num">{fmtNum(p.points)} pts</th>
+          <th class="num">
+            ≈ {hrs(p.totalHours)}
+            {p.spread && <div class="mastery-range">{range(p.spread)}</div>}
+          </th>
+        </tr>
+      </tbody>
+    </table>
+  );
 }
 
 function Header(props: { view: View }) {
@@ -42,23 +89,16 @@ function Header(props: { view: View }) {
           {path.steps.length === 0 ? (
             <p class="muted">{path.missing > 0 ? 'No task with a time estimate adds points right now.' : 'Nothing missing.'}</p>
           ) : (
-            <table class="mastery-path">
-              <tbody>
-                {path.steps.map((s) => (
-                  <tr key={s.taskId}>
-                    <td>{s.name}</td>
-                    <td class="muted">{s.rowName}</td>
-                    <td class="num">{fmtNum(s.points)} pts</td>
-                    <td class="num">{s.hours > 0 ? hrs(s.hours) : 'same counter'}</td>
-                  </tr>
-                ))}
-                <tr>
-                  <th>Total</th><td />
-                  <th class="num">{fmtNum(path.points)} pts</th>
-                  <th class="num">≈ {hrs(path.totalHours)}</th>
-                </tr>
-              </tbody>
-            </table>
+            <PathTable path={path} />
+          )}
+          {path.spread && (
+            <p class="mastery-note">
+              Times are at average drop rates. Drops are random: in 2,000 simulated runs of this plan, 8 in 10 take {range(path.spread)}
+              (median {hrs(path.spread.p50)}), 1 in 10 longer than {hrs(path.spread.p90)}. "done at" is the average.
+            </p>
+          )}
+          {path.steps.length > 0 && path.oneByOneHours > path.totalHours * 1.02 && (
+            <p class="mastery-note">One task at a time instead (at average rates): {hrs(path.oneByOneHours)}.</p>
           )}
           {!path.reachable && path.steps.length > 0 && (
             <p class="mastery-note">These tasks reach {fmtNum(path.points)} of the {fmtNum(path.missing)} points missing; the rest have no time estimate.</p>

@@ -99,6 +99,11 @@ export interface ActionRate {
   inputsPerAction: ItemAmount[];
   /** Expected production per action incl. chances, doubling and quantity modifiers. */
   outputsPerAction: ItemAmount[];
+  /**
+   * Expected drop events per action for random drops (item -> events), when the engine knows them (thieving). With
+   * `outputsPerAction` this gives the average quantity per drop. Absent: unknown (one item per event is assumed).
+   */
+  dropEventsPerAction?: Record<ItemId, number>;
   /** Currency consumed per action (e.g. GP costs), by currency id. */
   currencyCostPerAction?: Record<string, number>;
   /**

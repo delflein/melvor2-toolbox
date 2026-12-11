@@ -7,7 +7,7 @@ import type { PlayerState } from '../src/model/player.ts';
 import { decodeSaveBytes } from '../src/save/player.ts';
 import { computeSkillRates, createRateContext } from '../src/engine/rates/index.ts';
 import { amountsGp } from '../src/engine/rates/common.ts';
-import { computeMastery, formatGuildBonus } from '../src/engine/mastery.ts';
+import { actionsForDrops, computeMastery, formatGuildBonus, simulatePlan, type SimTask } from '../src/engine/mastery.ts';
 
 const DATA_PATH = 'public/data/game-data.json';
 const FIXTURES = [
@@ -110,9 +110,17 @@ describe.skipIf(!ready)('mastery tab', () => {
             expect(path!.points).toBeGreaterThanOrEqual(path!.missing);
             expect(path!.totalHours).toBeGreaterThanOrEqual(0);
             expect(path!.steps.reduce((s, x) => s + x.points, 0)).toBe(path!.points);
-            // minimality sanity: dropping the most expensive step must fall short, or the step is a free chain follower
-            const costly = [...path!.steps].sort((a, b) => b.hours - a.hours)[0];
-            if (costly && costly.hours > 0) expect(path!.points - costly.points).toBeLessThan(path!.missing + 12);
+            // tasks sharing an action run together: never slower than one after another
+            expect(path!.totalHours).toBeLessThanOrEqual(path!.oneByOneHours + 1e-6);
+            // legs: each action once, its time is its slowest task, points add up
+            expect(new Set(path!.legs.map((l) => l.rowId)).size).toBe(path!.legs.length);
+            for (const l of path!.legs) {
+              expect(l.hours).toBeCloseTo(Math.max(...l.steps.map((x) => x.hours)), 9);
+              expect(l.points).toBe(l.steps.reduce((a, x) => a + x.points, 0));
+              if (l.spread) expect(l.spread.p10).toBeLessThanOrEqual(l.spread.p90);
+            }
+            // minimality sanity: dropping a whole action falls short of the missing points
+            for (const l of path!.legs) expect(path!.points - l.points).toBeLessThan(path!.missing + 12);
           }
           for (const s of path!.steps) expect(v.openTasks.some((t) => t.id === s.taskId)).toBe(true);
         });
@@ -215,4 +223,50 @@ describe.skipIf(!ready)('mastery review fixes', () => {
       });
     });
   }
+});
+
+const task = (t: Partial<SimTask>): SimTask => ({ hours: 0, random: false, remaining: 1, chance: 1, qty: 1, counter: 'c', ...t });
+
+describe('drop simulation', () => {
+  it('needs n / p actions on average for n drops of chance p', () => {
+    let seed = 1;
+    const r = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    for (const [n, p] of [[1, 0.01], [7, 0.05], [500, 0.2]] as const) {
+      let sum = 0;
+      const runs = 4000;
+      for (let i = 0; i < runs; i++) sum += actionsForDrops(n, p, r);
+      expect(sum / runs / (n / p)).toBeGreaterThan(0.93);
+      expect(sum / runs / (n / p)).toBeLessThan(1.07);
+    }
+    expect(actionsForDrops(0, 0.1, r)).toBe(0);
+    expect(actionsForDrops(5, 1, r)).toBe(5);
+  });
+
+  it('a leg lasts until its slowest task, and the range brackets the median', () => {
+    const sim = simulatePlan([
+      { aph: 100, tasks: [task({ chance: 0.01, remaining: 1, hours: 1, random: true }), task({ remaining: 50, hours: 0.5 })] },
+      { aph: 100, tasks: [task({ remaining: 200, hours: 2 })] },
+    ]);
+    expect(sim.legs[1]).toEqual({ p10: 2, p50: 2, p90: 2, mean: 2 });
+    const a = sim.legs[0]!;
+    expect(a.p10).toBeGreaterThanOrEqual(0.5);
+    expect(a.p10).toBeLessThan(a.p50);
+    expect(a.p50).toBeLessThan(a.p90);
+    // one drop at 1 %: median ~69 actions (ln 2 / p), floor 0.5 h from the counter task
+    expect(a.p50).toBeGreaterThan(0.6);
+    expect(a.p50).toBeLessThan(0.8);
+    expect(sim.total.p50).toBeCloseTo(a.p50 + 2, 6);
+  });
+
+  it('batched drops need fewer drop events; tiers on one counter are not drawn twice', () => {
+    // 7 items at 2 per drop = 4 drops at 5 % per action
+    const batched = simulatePlan([{ aph: 100, tasks: [task({ chance: 0.05, qty: 2, remaining: 7, random: true })] }]).total;
+    const single = simulatePlan([{ aph: 100, tasks: [task({ chance: 0.05, qty: 1, remaining: 7, random: true })] }]).total;
+    expect(batched.mean).toBeCloseTo(4 / 0.05 / 100, 1);
+    expect(single.mean).toBeCloseTo(7 / 0.05 / 100, 1);
+    // tiers 1 and 3 on one counter: same as tier 3 alone (independent draws would push the max up)
+    const tiers = simulatePlan([{ aph: 100, tasks: [task({ chance: 0.01, remaining: 1, random: true }), task({ chance: 0.01, remaining: 3, random: true })] }]).total;
+    const alone = simulatePlan([{ aph: 100, tasks: [task({ chance: 0.01, remaining: 3, random: true })] }]).total;
+    expect(tiers).toEqual(alone);
+  });
 });

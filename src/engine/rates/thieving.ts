@@ -39,13 +39,14 @@ export function expectedFortuneQuantity(min: number, max: number, fortune: numbe
 }
 
 /** Expected items of one roll of a weighted table (the roll always yields one entry), with fortune and doubling. */
-function tableItems(table: readonly WeightedDrop[] | undefined, fortune: number, doubling: number, scale: number, into: Map<string, number>): void {
+function tableItems(table: readonly WeightedDrop[] | undefined, fortune: number, doubling: number, scale: number, into: Map<string, number>, events?: Map<string, number>): void {
   if (!table?.length || scale <= 0) return;
   const total = table.reduce((s, d) => s + d.weight, 0);
   if (total <= 0) return;
   for (const d of table) {
     const q = expectedFortuneQuantity(d.minQuantity, d.maxQuantity, fortune) * (1 + doubling);
     into.set(d.item, (into.get(d.item) ?? 0) + (scale * d.weight * q) / total);
+    events?.set(d.item, (events.get(d.item) ?? 0) + (scale * d.weight) / total);
   }
 }
 
@@ -74,6 +75,8 @@ export interface ThievingCalc {
   stats: Record<string, StatTotal>;
   /** Expected items / gold of ONE successful pickpocket (no completion drops). */
   perSuccessItems: Map<string, number>;
+  /** Drop events per success, by item (same tables as perSuccessItems). */
+  perSuccessEvents: Map<string, number>;
   /** Expected currency of ONE successful pickpocket (currency loot chance x average reward). */
   perSuccessCurrency: { currency: string; amount: number } | null;
   /** Average amount of one currency reward (when the roll hits). */
@@ -222,8 +225,9 @@ function buildCalcs(rc: RateContext, skill: string): Map<string, ThievingCalc> {
       perSuccessCurrency = { currency: r.currencyReward.currency, amount: currencyChance * currencyAverage };
     }
     const perSuccessItems = new Map<string, number>();
-    tableItems(r.commonDropTable, fortune, doubling, commonChance, perSuccessItems);
-    tableItems(r.rareDropTable, fortune, doubling, rareChance, perSuccessItems);
+    const perSuccessEvents = new Map<string, number>();
+    tableItems(r.commonDropTable, fortune, doubling, commonChance, perSuccessItems, perSuccessEvents);
+    tableItems(r.rareDropTable, fortune, doubling, rareChance, perSuccessItems, perSuccessEvents);
 
     calcs.set(r.id, {
       recipe: r,
@@ -251,6 +255,7 @@ function buildCalcs(rc: RateContext, skill: string): Map<string, ThievingCalc> {
         fortune: s('FlatFortune'), sameArea: s('SameAreaPickpocketChance'),
       },
       perSuccessItems,
+      perSuccessEvents,
       perSuccessCurrency,
       currencyAverage,
       unlocked: requirementsStatus(rc, reqsOf(r)).unlocked,
@@ -279,7 +284,10 @@ export function rates(rc: RateContext, skill: string): SkillRates {
     const items = new Map<string, number>();
     const currencies = new Map<string, number>();
     const addCur = (cu: { currency: string; amount: number } | null, k: number) => { if (cu && cu.amount * k > 0) currencies.set(cu.currency, (currencies.get(cu.currency) ?? 0) + cu.amount * k); };
+    const events = new Map<string, number>();
+    const addEvents = (from: Map<string, number>, k: number) => { for (const [item, e] of from) events.set(item, (events.get(item) ?? 0) + e * k); };
     for (const [item, q] of c.perSuccessItems) items.set(item, (items.get(item) ?? 0) + q * successesNeeded);
+    addEvents(c.perSuccessEvents, successesNeeded);
     addCur(c.perSuccessCurrency, successesNeeded);
     let sameAreaGp = 0;
     if (c.sameArea > 0) {
@@ -287,11 +295,12 @@ export function rates(rc: RateContext, skill: string): SkillRates {
         if (o === c || o.recipe.category !== r.category || o.recipe.recipeType !== r.recipeType || !o.unlocked) continue;
         const k = c.sameArea * successesNeeded * o.success;
         for (const [item, q] of o.perSuccessItems) items.set(item, (items.get(item) ?? 0) + q * k);
+        addEvents(o.perSuccessEvents, k);
         addCur(o.perSuccessCurrency, k);
         sameAreaGp += k;
       }
     }
-    tableItems(r.completionDropTable, c.fortune, c.doubling, 1, items);
+    tableItems(r.completionDropTable, c.fortune, c.doubling, 1, items, events);
 
     const xpFlat = eng.stat({ type: XP, name: 'FlatXPGained' }, eng.ctx('Experience', { skill }), c.ctx);
     const xpPct = eng.stat({ type: XP, name: 'PercentXPGained' }, eng.ctx('Experience', { skill }), c.ctx);
@@ -352,6 +361,7 @@ export function rates(rc: RateContext, skill: string): SkillRates {
       xpPerAction: xp,
       inputsPerAction: [],
       outputsPerAction,
+      dropEventsPerAction: Object.fromEntries([...events].filter(([, e]) => e > 0)),
       currencyPerAction,
       breakdown: lines,
     }, [

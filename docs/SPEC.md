@@ -62,7 +62,7 @@ Header: level + progress, mastery %. Tabs: **XP · Gold · Mastery · Improve**.
 
 ### Mastery tab (Mastery Guild)
 Mechanics: per-skill pool of guild points from tasks ("Complete N crafts" of a category, "Skip N crafting steps", "Unlock X"); tier chains Novice→Expert worth 1/2/3/5/8/12 pts; points reach ranks granting skill bonuses.
-- Header: **next rank + its bonus + cheapest path** (which tasks reach the needed points, ~total time).
+- Header: **next rank + its bonus + cheapest path**: how long to stay on which action (tasks sharing an action finish together), ~total time; random item drops are simulated for a median and the 10-90 % range.
 - List: **next tier per chain**; expand chain to see later tiers and their points.
 - Sort by: fastest to finish · points per hour · closest to done. Bank-only toggle (may yield no feasible tasks — then still show the most effective ones if resources were available).
 - Each task names its best craft; the craft detail lists **every task that craft advances**.
