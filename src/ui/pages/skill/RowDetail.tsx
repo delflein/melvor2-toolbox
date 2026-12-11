@@ -10,6 +10,7 @@ import { fmtDur, fmtGp, fmtNum } from '../../format.ts';
 import { ItemLabel, Stat } from '../../components/kit.tsx';
 import { hrefFor } from '../../state/router.ts';
 import { fmtStat } from './improve/format.ts';
+import { GOLD, sellValue } from '../../../engine/rates/common.ts';
 
 /** Display name of a currency id (item table first, else humanised id). */
 export function currencyName(rc: RateContext, id: string): string {
@@ -73,16 +74,26 @@ function BreakdownRow(props: { line: BreakdownLine }) {
 
 // ------------------------------------------------------------------ items
 
-function ItemRows(props: { rc: RateContext; title: string; items: ItemAmount[]; perHour: number; stock?: (item: string) => number }) {
+/** Gold per hour of one line (negative = spent). */
+function GpCell(props: { gp: number }) {
+  if (props.gp === 0) return <td class="num muted">—</td>;
+  return <td class="num">{props.gp < 0 ? '−' : ''}{fmtNum(Math.abs(props.gp), { compact: true })}</td>;
+}
+
+function ItemRows(props: { rc: RateContext; title: string; items: ItemAmount[]; perHour: number; stock?: (item: string) => number; sign?: 1 | -1 }) {
   if (props.items.length === 0) return null;
-  const bank = props.rc.player.bank.totals;
+  const { rc } = props;
+  const bank = rc.player.bank.totals;
   const stock = props.stock ?? ((id: string) => bank[id] ?? 0);
+  const sign = props.sign ?? 1;
+  const gpOf = (a: ItemAmount) => sign * sellValue(rc.ix, a.item) * a.quantity * props.perHour;
+  const items = [...props.items].sort((x, y) => Math.abs(gpOf(y)) - Math.abs(gpOf(x)));
   return (
     <>
       <tr class="skillpage-items-head">
-        <td colSpan={4}>{props.title}</td>
+        <td colSpan={5}>{props.title}</td>
       </tr>
-      {props.items.map((a) => {
+      {items.map((a) => {
         const it = props.rc.ix.items.get(a.item);
         const name = it?.name ?? a.item.replace(/^.*:/, '');
         return (
@@ -94,6 +105,7 @@ function ItemRows(props: { rc: RateContext; title: string; items: ItemAmount[]; 
             </td>
             <td class="num">{fmtNum(a.quantity)}</td>
             <td class="num">{fmtNum(a.quantity * props.perHour, { compact: true })}</td>
+            <GpCell gp={gpOf(a)} />
             <td class="num muted">{fmtNum(stock(a.item), { compact: true })}</td>
           </tr>
         );
@@ -211,21 +223,23 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
                 <th />
                 <th class="num">per action</th>
                 <th class="num">per hour</th>
+                <th class="num">gp/h</th>
                 <th class="num">in bank</th>
               </tr>
             </thead>
             <tbody>
-              <ItemRows rc={rc} title="Inputs" items={row.inputsPerAction} perHour={ah} />
-              <ItemRows rc={rc} title="Used up (toolbelt: equipped; food: bank)" items={row.consumablesPerAction ?? []} perHour={ah} stock={stockOf} />
+              <ItemRows rc={rc} title="Inputs" items={row.inputsPerAction} perHour={ah} sign={-1} />
+              <ItemRows rc={rc} title="Used up" items={row.consumablesPerAction ?? []} perHour={ah} stock={stockOf} sign={-1} />
               <ItemRows rc={rc} title="Outputs" items={row.outputsPerAction} perHour={ah} />
               {(costs.length > 0 || gains.length > 0) && (
-                <tr class="skillpage-items-head"><td colSpan={4}>Currency</td></tr>
+                <tr class="skillpage-items-head"><td colSpan={5}>Currency</td></tr>
               )}
               {costs.map(([id, q]) => (
                 <tr key={`c${id}`}>
                   <td>{currencyName(rc, id)} cost</td>
                   <td class="num">−{fmtNum(q)}</td>
                   <td class="num">−{fmtNum(q * ah, { compact: true })}</td>
+                  <GpCell gp={id === GOLD ? -q * ah : 0} />
                   <td />
                 </tr>
               ))}
@@ -234,6 +248,7 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
                   <td>{currencyName(rc, c.currency)}</td>
                   <td class="num">≈{fmtNum(c.amount)}</td>
                   <td class="num">{fmtNum(c.amount * ah, { compact: true })}</td>
+                  <GpCell gp={c.currency === GOLD ? c.amount * ah : 0} />
                   <td />
                 </tr>
               ))}

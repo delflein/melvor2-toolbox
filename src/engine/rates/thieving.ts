@@ -370,7 +370,7 @@ export function rates(rc: RateContext, skill: string): SkillRates {
       { type: 'MelvorBase:ThievingActionPerformed', perAction: fails, props: { recipe: r.id, recipeType: r.recipeType, success: false } },
       { type: 'MelvorBase:GainExperience', perAction: 1 },
     ], { uses, stopsAfterMs, accessItems: ((r.accessRequirements ?? []) as { item?: string }[]).map((a) => a.item ?? '').filter(Boolean) });
-    const notes = ['Currency rewards are in currencyPerAction (gold is valued; outputs list only items).'];
+    const notes: string[] = [];
     if (deathNote) notes.push(deathNote);
     if (r.currencyReward && r.currencyReward.currency !== GOLD) notes.push(`Also drops ${r.currencyReward.currency.replace(/^.*:/, '')} (not counted in gold).`);
     row.notes = notes;
