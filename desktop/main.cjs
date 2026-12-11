@@ -7,7 +7,7 @@ const { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } = re
 const { readJson, writeJson } = require('./src/jsonStore.cjs');
 const { resolveAppPath, mimeFor } = require('./src/protocol.cjs');
 const { defaultRoot, createSaveWatcher } = require('./src/saves.cjs');
-const { createUpdater, cleanupOld, swapAfterExitScript } = require('./src/update.cjs');
+const { createUpdater, cleanupOld, swapAfterExitScript, launchOutsideJobScript, encodePs } = require('./src/update.cjs');
 
 const SMOKE = process.argv.includes('--smoke');
 const AFTER_UPDATE = process.argv.includes('--after-update');
@@ -101,26 +101,30 @@ function setupServices() {
             .then(() => resolve(false));
         });
       }),
-    swapAfterExit: (exe) =>
-      new Promise((resolve) => {
-        const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-        const script = Buffer.from(swapAfterExitScript(exe), 'utf16le').toString('base64');
-        const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', script], {
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-          cwd: path.dirname(exe),
+    swapAfterExit: async (exe) => {
+      const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const cwd = path.dirname(exe);
+      const logFile = path.join(os.tmpdir(), 'melvor-toolbox-update.log');
+      const helper = `"${ps}" -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ${encodePs(swapAfterExitScript(exe, logFile))}`;
+      const run = (args, opts) =>
+        new Promise((resolve) => {
+          const child = spawn(ps, args, { stdio: 'ignore', windowsHide: true, cwd, ...opts });
+          child.once('error', (err) => {
+            log(`update: ${err.message}`);
+            resolve(-1);
+          });
+          if (opts?.detached) child.once('spawn', () => (child.unref(), resolve(0)));
+          else child.once('exit', (code) => resolve(code ?? -1));
         });
-        child.once('spawn', () => {
-          child.unref();
-          log('update: swap scheduled for after exit');
-          resolve(true);
-        });
-        child.once('error', (err) => {
-          log(`update: could not schedule the swap: ${err.message}`);
-          resolve(false);
-        });
-      }),
+      // Start the helper outside the launcher's job (see launchOutsideJobScript); else directly.
+      const viaWmi = await run(['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePs(launchOutsideJobScript(helper, cwd))]);
+      if (viaWmi === 0) {
+        log('update: swap scheduled (outside the job)');
+        return true;
+      }
+      log(`update: WMI start failed (${viaWmi}); starting the helper directly`);
+      return (await run(['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePs(swapAfterExitScript(exe, logFile))], { detached: true })) === 0;
+    },
     quit: () => app.quit(),
   });
 

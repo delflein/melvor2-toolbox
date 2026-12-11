@@ -112,6 +112,16 @@ function tagFromReleaseUrl(url) {
   }
 }
 
+/** The release tag a release page names (its og:url, else its first tag link); null when there is none. */
+function tagFromReleasePage(html) {
+  const text = String(html ?? '');
+  const og = /<meta property="og:url" content="([^"]+)"/.exec(text);
+  const fromOg = og ? tagFromReleaseUrl(new URL(og[1], 'https://github.com').href) : null;
+  if (fromOg) return fromOg;
+  const link = /\/delflein\/melvor2-toolbox\/releases\/tag\/([^"'?#/<>\s]+)/.exec(text);
+  return link ? tagFromReleaseUrl(`https://github.com/delflein/melvor2-toolbox/releases/tag/${link[1]}`) : null;
+}
+
 /** The portable exe of a tag, named as the release build names it. Size and checksum are unknown here. */
 function assetForTag(tag) {
   const version = String(tag).replace(/^v/, '');
@@ -190,12 +200,15 @@ function psQuote(s) {
  * up, the old version is started so the user is not left without the app.
  * @param {string} exe
  */
-function swapAfterExitScript(exe) {
+function swapAfterExitScript(exe, logFile) {
   return [
     '$ErrorActionPreference = "Stop"',
     "$exe = " + psQuote(exe),
     "$new = " + psQuote(exe + '.new'),
     "$old = " + psQuote(exe + '.old'),
+    "$log = " + psQuote(logFile || ''),
+    'function Write-Log($m) { if ($log) { try { Add-Content -LiteralPath $log -Value ("{0:u} {1}" -f (Get-Date), $m) } catch {} } }',
+    'Write-Log "waiting for $exe to close"',
     '$moved = $false',
     'for ($i = 0; $i -lt 120 -and -not $moved; $i++) {',
     '  try {',
@@ -205,12 +218,32 @@ function swapAfterExitScript(exe) {
     '  } catch { Start-Sleep -Milliseconds 500 }',
     '}',
     'if ($moved) {',
-    '  try { Move-Item -LiteralPath $new -Destination $exe }',
-    '  catch { Move-Item -LiteralPath $old -Destination $exe; Start-Process -FilePath $exe; exit 1 }',
-    "  Start-Process -FilePath $exe -ArgumentList '--after-update'",
-    '} else { Start-Process -FilePath $exe }',
+    '  try { Move-Item -LiteralPath $new -Destination $exe; Write-Log "swapped" }',
+    '  catch { Write-Log "swap failed: $_"; Move-Item -LiteralPath $old -Destination $exe; Start-Process -FilePath $exe; exit 1 }',
+    "  try { Start-Process -FilePath $exe -ArgumentList '--after-update'; Write-Log 'started the new version' } catch { Write-Log \"start failed: $_\" }",
+    '} else { Write-Log "the exe stayed locked; starting the old version"; Start-Process -FilePath $exe }',
   ].join('\n');
 }
+
+/**
+ * PowerShell that starts `commandLine` through WMI and exits 0 when that worked. The portable launcher runs the
+ * app inside a Windows job; processes started normally stay in it and can be killed with it when the app
+ * closes. A process created by WMI is not part of the job.
+ * @param {string} commandLine
+ * @param {string} cwd
+ */
+function launchOutsideJobScript(commandLine, cwd) {
+  return [
+    '$ErrorActionPreference = "Stop"',
+    '$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }',
+    '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ' + psQuote(commandLine) + '; CurrentDirectory = ' + psQuote(cwd) + '; ProcessStartupInformation = $si }',
+    'if ($r.ReturnValue -ne 0) { exit 2 }',
+    'exit 0',
+  ].join('\n');
+}
+
+/** PowerShell -EncodedCommand payload (UTF-16LE, base64). */
+const encodePs = (script) => Buffer.from(script, 'utf16le').toString('base64');
 
 /**
  * @param {{
@@ -315,15 +348,12 @@ function createUpdater(opts) {
       redirect: 'follow',
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
     });
-    try {
-      await res.body?.cancel();
-    } catch {
-      /* the page itself is not needed */
-    }
     if (!res.ok) throw new Error(`GitHub answered HTTP ${res.status}`);
-    const tag = tagFromReleaseUrl(res.url);
+    // Electron's net.fetch leaves res.url empty after a redirect: then read the release page itself.
+    let tag = tagFromReleaseUrl(res.url);
+    if (!tag) tag = tagFromReleasePage(await res.text());
     if (!tag) throw new Error('Could not read the latest version from GitHub');
-    return { tag, url: res.url, asset: assetForTag(tag) };
+    return { tag, url: `https://github.com/delflein/melvor2-toolbox/releases/tag/${encodeURIComponent(tag)}`, asset: assetForTag(tag) };
   }
 
   async function latestRelease() {
@@ -417,5 +447,8 @@ module.exports = {
   cleanupOld,
   swapExecutable,
   swapAfterExitScript,
+  launchOutsideJobScript,
+  encodePs,
+  tagFromReleasePage,
   createUpdater,
 };

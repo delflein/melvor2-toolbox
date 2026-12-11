@@ -5,7 +5,7 @@ import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { parseVersion, isNewer, isAllowedDownloadUrl, pickAsset, cleanupOld, swapExecutable, swapAfterExitScript, createUpdater, tagFromReleaseUrl, rateLimitReset, RELEASES_PAGE_URL } = require('../desktop/src/update.cjs');
+const { parseVersion, isNewer, isAllowedDownloadUrl, pickAsset, cleanupOld, swapExecutable, swapAfterExitScript, launchOutsideJobScript, encodePs, tagFromReleasePage, createUpdater, tagFromReleaseUrl, rateLimitReset, RELEASES_PAGE_URL } = require('../desktop/src/update.cjs');
 const { createHash } = require('node:crypto');
 const { resolveAppPath, mimeFor } = require('../desktop/src/protocol.cjs');
 
@@ -198,6 +198,13 @@ describe('createUpdater', () => {
     expect(relaunched).toBe(0);
     expect(readFileSync(exe, 'utf8')).toBe('old');
   });
+  it('starts the helper through WMI with quoted arguments', () => {
+    const script = launchOutsideJobScript("powershell.exe -EncodedCommand X", "C:\Users\O'Neil");
+    expect(script).toContain('Invoke-CimMethod -ClassName Win32_Process -MethodName Create');
+    expect(script).toContain("CurrentDirectory = 'C:\Users\O''Neil'");
+    expect(script).toContain('ShowWindow = [uint16]0');
+    expect(Buffer.from(encodePs('a'), 'base64').toString('utf16le')).toBe('a');
+  });
   it('builds a swap script with safely quoted paths', () => {
     const script = swapAfterExitScript("C:\Users\O'Neil\app.exe");
     expect(script).toContain("$exe = 'C:\Users\O''Neil\app.exe'");
@@ -287,6 +294,20 @@ describe('createUpdater', () => {
     expect(urls[2]).toBe('https://github.com/delflein/melvor2-toolbox/releases/download/v2.1.0/Melvor2-Toolbox-2.1.0-portable.exe');
     expect(readFileSync(`${exe}.new`).length).toBe(5);
   });
+  it('reads the version from the page when the redirect address is empty (Electron net.fetch)', async () => {
+    const u = createUpdater({
+      currentVersion: '1.0.0',
+      fetch: (async (url: string) =>
+        url.includes('api.github.com')
+          ? limited()
+          : new Response('<html><meta property="og:url" content="/delflein/melvor2-toolbox/releases/tag/v2.2.0" /></html>', { status: 200 })) as typeof fetch,
+      relaunch: () => {},
+      quit: () => {},
+    });
+    const s = await u.check();
+    expect(s.state).toBe('available');
+    expect(s.latest).toBe('v2.2.0');
+  });
   it('is up to date via the release page', async () => {
     const u = createUpdater({
       currentVersion: '2.1.0',
@@ -322,6 +343,12 @@ describe('createUpdater', () => {
 });
 
 describe('release page helpers', () => {
+  it('reads the tag from the page itself', () => {
+    expect(tagFromReleasePage('<meta property="og:url" content="/delflein/melvor2-toolbox/releases/tag/v1.0.8" />')).toBe('v1.0.8');
+    expect(tagFromReleasePage('<a href="/delflein/melvor2-toolbox/releases/tag/v2.0.1">v2.0.1</a>')).toBe('v2.0.1');
+    expect(tagFromReleasePage('<meta property="og:url" content="https://evil.test/releases/tag/v9.9.9" />')).toBeNull();
+    expect(tagFromReleasePage('nothing here')).toBeNull();
+  });
   it('reads the tag from the redirect', () => {
     expect(tagFromReleaseUrl('https://github.com/delflein/melvor2-toolbox/releases/tag/v1.2.3')).toBe('v1.2.3');
     expect(tagFromReleaseUrl('https://github.com/delflein/melvor2-toolbox/releases/latest')).toBeNull();
