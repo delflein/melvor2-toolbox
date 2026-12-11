@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useApp, type ImportResult } from '../state/app.tsx';
-import { SAVE_FOLDER_HINT } from '../state/watch.ts';
+import { JUNCTION_COMMAND, JUNCTION_PICK_HINT, SAVE_FOLDER_HINT } from '../state/watch.ts';
 import { timeAgo, useNow } from '../state/time.ts';
 
 export function ImportPage() {
@@ -11,7 +11,7 @@ export function ImportPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [drag, setDrag] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
 
   const report = (r: ImportResult) => {
     setBusy(false);
@@ -25,15 +25,20 @@ export function ImportPage() {
     report(await p);
   };
 
-  const copyPath = async () => {
+  const copy = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(SAVE_FOLDER_HINT);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      await navigator.clipboard.writeText(text);
+      setCopied(text);
+      setTimeout(() => setCopied(null), 1500);
     } catch {
       /* clipboard unavailable */
     }
   };
+  const copyButton = (text: string) => (
+    <button class="btn small" onClick={() => copy(text)}>
+      {copied === text ? 'Copied' : 'Copy'}
+    </button>
+  );
 
   return (
     <section class="import">
@@ -98,11 +103,18 @@ export function ImportPage() {
               Pick the game's save folder; the newest <code>save_*.sav</code> is re-imported whenever it changes (checked
               every 5 s while this tab is open).
             </p>
+            <p>
+              The saves live in <code>{SAVE_FOLDER_HINT}</code>, but Chrome refuses any folder under AppData ("contains
+              system files"). One-time setup: run this in PowerShell to create a folder link in your user folder (no admin
+              needed; it only points at the game's folder and can be deleted any time):
+            </p>
             <p class="path">
-              <code>{SAVE_FOLDER_HINT}</code>
-              <button class="btn small" onClick={copyPath}>
-                {copied ? 'Copied' : 'Copy'}
-              </button>
+              <code>{JUNCTION_COMMAND}</code>
+              {copyButton(JUNCTION_COMMAND)}
+            </p>
+            <p class="path">
+              Then choose <code>{JUNCTION_PICK_HINT}</code>
+              {copyButton(JUNCTION_PICK_HINT)}
             </p>
             {watch.status === 'off' && (
               <button class="btn primary" onClick={() => app.actions.startWatch()}>

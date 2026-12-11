@@ -1,6 +1,13 @@
 /** File System Access API helpers for the "Watch save folder" feature (Chrome / Edge only). */
 
 export const SAVE_FOLDER_HINT = String.raw`%APPDATA%\Games By Malcs\Melvor Idle 2\steam\<id>\saves`;
+/**
+ * Chrome's folder picker refuses everything under %APPDATA% ("contains system files"). A directory junction in the
+ * user's home folder points at the same files and can be picked. The game replaces the save file on every save
+ * (write temp file, rename), so a junction to the folder is needed; a link to the file itself would go stale.
+ */
+export const JUNCTION_COMMAND = String.raw`New-Item -ItemType Junction -Path "$env:USERPROFILE\Melvor 2 Saves" -Target "$env:APPDATA\Games By Malcs\Melvor Idle 2"`;
+export const JUNCTION_PICK_HINT = String.raw`%USERPROFILE%\Melvor 2 Saves\steam\<id>\saves`;
 export const POLL_MS = 5000;
 
 type PermHandle = FileSystemDirectoryHandle & {
@@ -45,6 +52,6 @@ export function describeFolderError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : '';
   if (name === 'AbortError') return '';
   if (name === 'SecurityError' || name === 'NotAllowedError')
-    return 'The browser refused access to this folder (Chrome blocks some system folders). Use drag & drop of the .sav file instead.';
+    return 'The browser refused access to this folder. Chrome blocks folders under AppData; use the junction folder described above, or drag & drop the .sav file.';
   return `Could not open the folder (${e instanceof Error ? e.message : String(e)}). Use drag & drop of the .sav file instead.`;
 }
