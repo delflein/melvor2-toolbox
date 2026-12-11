@@ -2,10 +2,11 @@ import type { RateContext } from '../../../../engine/rates/index.ts';
 import { dropName, type BonusView, type DropStat, type TargetLoot } from '../../../../engine/thieving-loot.ts';
 import type { MissingEntry } from '../../../../engine/potential.ts';
 import { fmtGp, fmtHours, fmtNum, fmtPct, fmtRate } from '../../../format.ts';
-import { Expander, ItemLabel, Stat } from '../../../components/kit.tsx';
+import { ItemLabel, Stat } from '../../../components/kit.tsx';
 import { hrefFor } from '../../../state/router.ts';
 import { fmtStat } from '../improve/format.ts';
-import { LuckPanel } from './LuckPanel.tsx';
+import { HistoryNote, LuckDetail, StandCell, useLuck } from './LuckPanel.tsx';
+import { useViewState } from '../../../state/viewState.ts';
 import { KIND_LABEL, KIND_ORDER, fmtChance, fmtDropChance } from './format.ts';
 
 function DropName(props: { rc: RateContext; d: DropStat; names: Map<string, string> }) {
@@ -21,37 +22,66 @@ function DropName(props: { rc: RateContext; d: DropStat; names: Map<string, stri
   );
 }
 
-function DropTable(props: { rc: RateContext; t: TargetLoot; names: Map<string, string> }) {
-  const drops = [...props.t.drops].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.chancePerSuccess - a.chancePerSuccess);
+function DropTable(props: { rc: RateContext; t: TargetLoot; names: Map<string, string>; initialDrop?: string }) {
+  const { rc, t } = props;
+  const history = rc.player.thievingHistory?.[t.recipe];
+  const luckRows = useLuck(t, history);
+  const [pick, setPick] = useViewState<string | null>(`loot:${t.recipe}:luck:drop`, null, props.initialDrop);
+  const drops = [...t.drops].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.chancePerSuccess - a.chancePerSuccess);
   if (drops.length === 0) return <p class="muted">This target has no drops.</p>;
+  const hasLuck = luckRows.size > 0;
+  // The history counts per item, so an item listed twice (several tables, same-area steals) shows its luck once.
+  const shown = new Set<string>();
+  const picked = pick ? luckRows.get(pick) : undefined;
   return (
-    <table class="data loot-table">
-      <thead>
-        <tr>
-          <th>Drop</th>
-          <th>Kind</th>
-          <th class="num" title="Completion drops: chance per full action (all stages), not per steal">Chance per success</th>
-          <th class="num">Per hour</th>
-          <th class="num" title="Expected wait for the first drop">First drop (avg)</th>
-          <th class="num" title="Time until the first drop has arrived with 90 % probability">90 % within</th>
-        </tr>
-      </thead>
-      <tbody>
-        {drops.map((d) => (
-          <tr key={`${d.kind}:${d.item}:${d.from ?? ''}`}>
-            <td><DropName rc={props.rc} d={d} names={props.names} /></td>
-            <td class="muted">{KIND_LABEL[d.kind]}</td>
-            <td class="num">
-              {fmtDropChance(d.chancePerSuccess)}
-              {d.kind === 'completion' && <span class="loot-sub"> per full action</span>}
-            </td>
-            <td class="num">{d.perHour > 0 ? fmtNum(d.perHour, { compact: true, digits: d.perHour < 10 ? 2 : undefined }) : '—'}</td>
-            <td class="num">{fmtHours(d.expectedHoursToFirst)}</td>
-            <td class="num">{fmtHours(d.hours90)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      <HistoryNote h={history} />
+      <div class="loot-scroll">
+        <table class="data loot-table">
+          <thead>
+            <tr>
+              <th>Drop</th>
+              <th class="num" title="Completion drops: chance per full action (all stages), not per steal">Chance per success</th>
+              <th class="num">Per hour</th>
+              <th class="num" title="Expected wait for the first drop, and the time by which 90 % of players have it">First drop · 90 %</th>
+              {hasLuck && <th class="num loot-luck-col" title="From your save's loot history">Got</th>}
+              {hasLuck && <th class="num">Expected</th>}
+              {hasLuck && <th title="Share of players with fewer, exactly as many and more after as many successful steals">Players with fewer · same · more</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {drops.map((d) => {
+              const lr = luckRows.get(d.item);
+              const first = !!lr && !shown.has(d.item);
+              if (lr) shown.add(d.item);
+              const selected = first && pick === d.item;
+              return (
+                <tr
+                  key={`${d.kind}:${d.item}:${d.from ?? ''}`}
+                  class={`${first ? 'clickable' : ''}${selected ? ' selected' : ''}`}
+                  onClick={first ? () => setPick(selected ? null : d.item) : undefined}
+                >
+                  <td>
+                    <DropName rc={rc} d={d} names={props.names} />
+                    <span class="loot-type">{KIND_LABEL[d.kind]}</span>
+                  </td>
+                  <td class="num">
+                    {fmtDropChance(d.chancePerSuccess)}
+                    {d.kind === 'completion' && <span class="loot-sub"> per full action</span>}
+                  </td>
+                  <td class="num">{d.perHour > 0 ? fmtNum(d.perHour, { compact: true, digits: d.perHour < 10 ? 2 : undefined }) : '—'}</td>
+                  <td class="num">{fmtHours(d.expectedHoursToFirst)} <span class="muted">· {fmtHours(d.hours90)}</span></td>
+                  {hasLuck && <td class="num loot-luck-col">{first ? fmtNum(lr!.qty) : ''}</td>}
+                  {hasLuck && <td class="num">{first ? `${lr!.approx ? '≈' : ''}${fmtNum(lr!.expected)}` : ''}</td>}
+                  {hasLuck && <td class="loot-stand-cell">{first ? <StandCell row={lr!} /> : ''}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {picked && history && <LuckDetail rc={rc} row={picked} timesLooted={history.timesLooted} />}
+    </>
   );
 }
 
@@ -217,9 +247,8 @@ function BonusSection(props: { title: string; items: BonusView[] }) {
   );
 }
 
-export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: string; names: Map<string, string>; initialLuck?: boolean; initialDrop?: string }) {
+export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: string; names: Map<string, string>; initialDrop?: string }) {
   const { rc, t } = props;
-  const history = rc.player.thievingHistory?.[t.recipe];
   return (
     <div class="loot-detail">
       <div class="skillpage-keys">
@@ -232,7 +261,7 @@ export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: stri
       </div>
       <section class="loot-section">
         <h4>Drops</h4>
-        <DropTable rc={rc} t={t} names={props.names} />
+        <DropTable rc={rc} t={t} names={props.names} initialDrop={props.initialDrop} />
       </section>
       <div class="skillpage-detail-grid">
         <SurvivalSection rc={rc} t={t} />
@@ -241,11 +270,6 @@ export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: stri
         <BonusSection title="Heist bonuses" items={t.heistBonuses} />
         <BonusSection title="Distractions" items={t.distractions} />
       </div>
-      <section class="loot-section">
-        <Expander summary={<span>Luck check</span>} open={props.initialLuck} stateKey={`loot:${t.recipe}:luck`}>
-          <LuckPanel rc={rc} target={t} history={history} initialDrop={props.initialDrop} />
-        </Expander>
-      </section>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-/** Thieving "Loot" tab: overview of every target, detail (drops, survival, stealth, access, bonuses, luck) of the selected one. */
+/** Thieving "Loot" tab: overview of every target, detail (drops with your luck, survival, stealth, access, bonuses) of the selected one. */
 import { useMemo } from 'preact/hooks';
 import { thievingLoot, type TargetLoot } from '../../../../engine/thieving-loot.ts';
 import { fmtGp, fmtNum, fmtPct, fmtRate } from '../../../format.ts';
@@ -34,7 +34,7 @@ const value = (t: TargetLoot, k: Key): number => {
   }
 };
 
-export function LootTab(props: { initialSelected?: string | null; initialSort?: { key: Key; dir: 1 | -1 }; initialLuck?: boolean; initialDrop?: string }) {
+export function LootTab(props: { initialSelected?: string | null; initialSort?: { key: Key; dir: 1 | -1 }; initialDrop?: string }) {
   const rc = useRateContext();
   const loot = useMemo(() => (rc ? thievingLoot(rc) : []), [rc]);
   const [selected, setSelected] = useViewState<string | null>('skill:MelvorBase:Thieving:loot:selected', null, props.initialSelected);
@@ -111,7 +111,7 @@ export function LootTab(props: { initialSelected?: string | null; initialSort?: 
                 <td colSpan={COLS.length + 1}>
                   <div class="loot-detail-wrap">
                     {t.unlocked ? null : <p class="muted">Locked: {t.lockedByAccess ? t.lockedReason : `requires level ${t.levelRequired}`}. Numbers show what you would get once it is unlocked.</p>}
-                    <TargetDetail key={t.recipe} rc={rc} t={t} name={names.get(t.recipe) ?? t.recipe} names={names} initialLuck={props.initialLuck} initialDrop={props.initialDrop} />
+                    <TargetDetail key={t.recipe} rc={rc} t={t} name={names.get(t.recipe) ?? t.recipe} names={names} initialDrop={props.initialDrop} />
                   </div>
                 </td>
               </tr>,

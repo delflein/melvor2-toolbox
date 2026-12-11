@@ -35,3 +35,5 @@
 .loot-stand-same { background: var(--accent); }
 .loot-stand-more { background: var(--muted); opacity: .45; }
 .loot-stand-text { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Drop table: the columns from the save's loot history form their own group. */
+.loot-table th.loot-luck-col, .loot-table td.loot-luck-col { border-left: 1px solid var(--border); padding-left: 12px; }

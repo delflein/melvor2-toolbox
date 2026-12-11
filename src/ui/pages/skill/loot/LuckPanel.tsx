@@ -3,8 +3,6 @@ import type { RateContext } from '../../../../engine/rates/index.ts';
 import { dropName, luck, type DropStat, type TargetLoot } from '../../../../engine/thieving-loot.ts';
 import type { ThievingHistory } from '../../../../model/player.ts';
 import { fmtDur, fmtNum, fmtPct } from '../../../format.ts';
-import { ItemLabel } from '../../../components/kit.tsx';
-import { useViewState } from '../../../state/viewState.ts';
 
 interface Group { item: string; kind: DropStat['kind']; p: number; qpd: number; completionOnly: boolean }
 
@@ -97,68 +95,71 @@ export function BellCurve(props: { curve: { x: number; p: number }[]; mean: numb
   );
 }
 
-/** Drop counts of the save's loot history for one target against what the drop chances predict. */
-export function LuckPanel(props: { rc: RateContext; target: TargetLoot; history?: ThievingHistory; initialDrop?: string }) {
-  const { rc, target: t, history: h } = props;
-  const [pick, setPick] = useViewState<string | null>(`loot:${props.target.recipe}:luck:drop`, null, props.initialDrop);
-  const rows = useMemo(() => {
-    if (!h) return [];
-    const order = { currency: 0, common: 1, rare: 2, completion: 3 } as const;
-    return groups(t)
-      .filter((g) => g.p > 0)
-      .map((g) => {
-        const qty = h.items[g.item] ?? h.currencies[g.item] ?? 0;
-        const approx = g.qpd > 1.0001;
-        const events = qty / (g.qpd || 1);
-        const r = luck(g.p, h.timesLooted, events);
-        return { g, qty, approx, events, r, expected: r.mean * g.qpd };
-      })
-      .sort((a, b) => order[a.g.kind] - order[b.g.kind] || b.g.p - a.g.p);
+export interface LuckRow {
+  item: string;
+  /** Quantity the history recorded (items or currency). */
+  qty: number;
+  /** Counted from the quantity (several pieces per drop): the drop count is approximate. */
+  approx: boolean;
+  /** Number of drops (quantity / pieces per drop). */
+  events: number;
+  /** Expected quantity after the history's successful steals. */
+  expected: number;
+  r: ReturnType<typeof luck>;
+}
+
+/** Per item: the save's loot history count against what the drop chances predict (empty without history). */
+export function useLuck(t: TargetLoot, h: ThievingHistory | undefined): Map<string, LuckRow> {
+  return useMemo(() => {
+    const out = new Map<string, LuckRow>();
+    if (!h) return out;
+    for (const g of groups(t)) {
+      if (!(g.p > 0)) continue;
+      const qty = h.items[g.item] ?? h.currencies[g.item] ?? 0;
+      const events = qty / (g.qpd || 1);
+      const r = luck(g.p, h.timesLooted, events);
+      out.set(g.item, { item: g.item, qty, approx: g.qpd > 1.0001, events, expected: r.mean * g.qpd, r });
+    }
+    return out;
   }, [t, h]);
-  if (!h) return <p class="muted">No loot history in this save for this target.</p>;
-  const sel = rows.find((r) => r.g.item === pick);
+}
+
+/** "fewer · same · more" bar with the numbers. */
+export function StandCell(props: { row: LuckRow }) {
+  const { r, approx } = props.row;
   return (
-    <div class="loot-luck">
-      <p class="loot-line">
-        {fmtNum(h.timesLooted)} successful steals · {fmtDur(h.timeSpentMs)} spent on this target since its history was last reset.
-      </p>
-      <p class="muted">
-        Expected counts use today's drop chances and your current bonuses. Steals made with other bonuses or in an
-        older game version can shift the result.
-      </p>
-      {rows.length === 0 ? (
-        <p class="muted">Nothing to compare for this target.</p>
-      ) : (
-        <table class="data loot-table">
-          <thead>
-            <tr><th>Drop</th><th class="num">Got</th><th class="num">Expected</th><th>Players with fewer · same · more</th></tr>
-          </thead>
-          <tbody>
-            {rows.map(({ g, qty, approx, expected, r }) => (
-              <tr key={g.item} class={`clickable${pick === g.item ? ' selected' : ''}`} onClick={() => setPick(pick === g.item ? null : g.item)}>
-                <td><ItemLabel name={dropName(rc, g.item)} icon={rc.ix.items.get(g.item)?.icon ?? rc.data.currencies.find((c) => c.id === g.item)?.icon} size={18} /></td>
-                <td class="num">{fmtNum(qty)}</td>
-                <td class="num">{approx ? '≈' : ''}{fmtNum(expected)}</td>
-                <td class="loot-stand-cell">
-                  <StandBar fewer={r.fewer} same={r.same} more={r.more} />
-                  <span class="loot-stand-text">{approx ? '≈ ' : ''}{fmtPct(r.fewer, 0)} · {fmtPct(r.same, 0)} · {fmtPct(r.more, 0)}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {sel && (
-        <div class="loot-curve">
-          <BellCurve curve={sel.r.curve} mean={sel.r.mean} actual={sel.events} />
-          <div class="loot-line">
-            {dropName(rc, sel.g.item)}: you got {fmtNum(Math.round(sel.events))} drop{Math.round(sel.events) === 1 ? '' : 's'}
-            {sel.approx ? ' (≈, counted from the quantity)' : ''}, {fmtNum(sel.r.mean)} expected after {fmtNum(h.timesLooted)} successful steals.
-            After as many steals, {fmtPct(sel.r.fewer, 0)} of players would have fewer, {fmtPct(sel.r.same, 0)} exactly as many
-            and {fmtPct(sel.r.more, 0)} more.
-          </div>
-        </div>
-      )}
+    <>
+      <StandBar fewer={r.fewer} same={r.same} more={r.more} />
+      <span class="loot-stand-text">{approx ? '≈ ' : ''}{fmtPct(r.fewer, 0)} · {fmtPct(r.same, 0)} · {fmtPct(r.more, 0)}</span>
+    </>
+  );
+}
+
+/** Distribution chart and plain sentence for one drop. */
+export function LuckDetail(props: { rc: RateContext; row: LuckRow; timesLooted: number }) {
+  const { rc, row, timesLooted } = props;
+  const n = Math.round(row.events);
+  return (
+    <div class="loot-curve">
+      <BellCurve curve={row.r.curve} mean={row.r.mean} actual={row.events} />
+      <div class="loot-line">
+        {dropName(rc, row.item)}: you got {fmtNum(n)} drop{n === 1 ? '' : 's'}
+        {row.approx ? ' (≈, counted from the quantity)' : ''}, {fmtNum(row.r.mean)} expected after {fmtNum(timesLooted)} successful steals.
+        After as many steals, {fmtPct(row.r.fewer, 0)} of players would have fewer, {fmtPct(row.r.same, 0)} exactly as many
+        and {fmtPct(row.r.more, 0)} more.
+      </div>
     </div>
+  );
+}
+
+/** One line above the drop table: what the history covers. */
+export function HistoryNote(props: { h: ThievingHistory | undefined }) {
+  const { h } = props;
+  if (!h) return <p class="loot-note muted">No loot history in this save for this target, so there is nothing to compare yet.</p>;
+  return (
+    <p class="loot-note">
+      Your loot history: {fmtNum(h.timesLooted)} successful steals · {fmtDur(h.timeSpentMs)} on this target.{' '}
+      <span class="muted">"Got" against what today's chances and your current bonuses predict; click a drop for its distribution.</span>
+    </p>
   );
 }

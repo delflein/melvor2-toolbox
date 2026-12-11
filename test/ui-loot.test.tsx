@@ -44,7 +44,8 @@ describe.skipIf(!fixturesAvailable())('Thieving Loot tab', async () => {
       it('detail sections', () => {
         const html = renderWithApp(<LootTab initialSelected="MelvorBase:Citizen" />, fx, { player });
         clean(html);
-        for (const s of ['Drops', 'Survival', 'Stealth', 'Chance per success', '90 % within', 'Luck check']) expect(html).toContain(s);
+        for (const s of ['Drops', 'Survival', 'Stealth', 'Chance per success', 'First drop · 90 %']) expect(html).toContain(s);
+        expect(html).not.toContain('Luck check');
         expect(html).toContain('Death chance per hour');
         // The detail sits in the row right after Citizen, not below the whole table.
         const row = html.indexOf('loot-detail-row');
@@ -52,19 +53,30 @@ describe.skipIf(!fixturesAvailable())('Thieving Loot tab', async () => {
         expect(html.indexOf('</tr>', html.indexOf('Citizen'))).toBeLessThan(row);
         expect(html.slice(html.indexOf('</tr>', html.indexOf('Citizen')) + 5, row)).toMatch(/^<tr[^>]*$/);
       });
-      it('luck panel opens with a history message or counts', () => {
+      it('drop table carries the luck columns when the save has a history', () => {
         const id = 'MelvorBase:Citizen';
-        const html = renderWithApp(<LootTab initialSelected={id} initialLuck />, fx, { player });
+        const html = renderWithApp(<LootTab initialSelected={id} />, fx, { player });
         clean(html);
-        if (player.thievingHistory?.[id]) expect(html).toContain('successful steals');
-        else expect(html).toContain('No loot history in this save for this target.');
+        if (player.thievingHistory?.[id]) {
+          expect(html).toContain('successful steals');
+          expect(html).toContain('Players with fewer · same · more');
+          expect(html).toContain('loot-stand');
+        } else expect(html).toContain('No loot history in this save for this target');
+      });
+      it('a picked drop shows its distribution below the table', () => {
+        const id = 'MelvorBase:Citizen';
+        if (!player.thievingHistory?.[id]) return;
+        const html = renderWithApp(<LootTab initialSelected={id} initialDrop="MelvorBase:GoldPieces" />, fx, { player });
+        clean(html);
+        expect(html).toContain('loot-bell');
+        expect(html).toContain('of players would have fewer');
       });
       it('every target renders its detail', () => {
         const ids = Object.keys(player.thievingHistory ?? {});
         for (const id of ids) {
-          const html = renderWithApp(<LootTab initialSelected={id} initialLuck />, fx, { player });
+          const html = renderWithApp(<LootTab initialSelected={id} />, fx, { player });
           clean(html);
-          expect(html).toContain('Luck check');
+          expect(html).toContain('Players with fewer · same · more');
         }
       });
     });
