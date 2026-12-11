@@ -267,8 +267,6 @@ export function rates(rc: RateContext, skill: string): SkillRates {
       'Passive skill: the rates are for ONE plot and run in parallel with whatever you are doing in other skills.',
       'Assumes the crop is harvested and replanted the moment it is ready (auto harvest / auto plant).',
     ];
-    if (r.automationCosts?.items?.length) notes.push('Farmhand automation costs (e.g. Wine) are not included.');
-    if (cat?.canWater) notes.push('Assumes the plot is watered (free with Sprinklers, otherwise manual / automation cost).');
     if (c.isBonusCrop) notes.push('Flowers are not harvested: no XP or items, they only grant the listed bonuses while grown.');
     if (passive.state && owned.length === 0) notes.push(`You have no ${cat?.name ?? 'matching'} plot yet.`);
 

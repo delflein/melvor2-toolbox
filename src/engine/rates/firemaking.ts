@@ -103,7 +103,7 @@ export function rates(rc: RateContext, skill: string): SkillRates {
       const name = cr.currency.replace(/^.*:/, '');
       lines.push({ label: `${name} per log`, value: `${(qty * dblMult).toFixed(1).replace(/\.0$/, '')} (reward ${qty}, doubling applies)`, stat: pctR.sources.length ? pctR : undefined });
       currencyOut.push({ currency: cr.currency, amount: qty * dblMult });
-      notes.push(`Also pays ${(qty * dblMult).toFixed(1).replace(/\.0$/, '')} ${name} per log (a currency: see currencyPerAction).`);
+      notes.push(`Also pays ${(qty * dblMult).toFixed(1).replace(/\.0$/, '')} ${name} per log.`);
     }
 
     // Events: rolled once per action; reward = max(floor(reward * timer seconds), 1) with the tick-quantized WaitTime

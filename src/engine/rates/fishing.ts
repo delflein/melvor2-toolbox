@@ -154,9 +154,8 @@ export function rates(rc: RateContext, skill: string): SkillRates {
     if (baitActive) lines.push({ label: `Bait: ${itemName(ix, bait!)}`, value: `${(1 - clamp01(baitPreserve!.total)).toFixed(2)} per catch (${fmtPct(baitPreserve!.total)} preserved)`, stat: baitPreserve });
 
     const notes: string[] = [];
-    if (junkToGp > 0) notes.push(`Junk is converted to gold at once (${fmtPct(junkToGp)} of its sell value, truncated per catch); it is listed in currencyPerAction, not as an item.`);
+    if (junkToGp > 0) notes.push(`Junk is sold at once for ${fmtPct(junkToGp)} of its value.`);
     if (bait && !baitActive) notes.push(`Selected bait (${itemName(ix, bait)}) is not in the bank: no bait bonuses, nothing consumed.`);
-    notes.push('Catch time is the average of a uniformly rolled interval; individual catches vary.');
 
     const outputs: ItemAmount[] = [...out].map(([item, quantity]) => ({ item, quantity }));
     rows.push(finishRow(rc, {

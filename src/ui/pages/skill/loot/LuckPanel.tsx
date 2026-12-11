@@ -155,11 +155,10 @@ export function LuckDetail(props: { rc: RateContext; row: LuckRow; timesLooted: 
 /** One line above the drop table: what the history covers. */
 export function HistoryNote(props: { h: ThievingHistory | undefined }) {
   const { h } = props;
-  if (!h) return <p class="loot-note muted">No loot history in this save for this target, so there is nothing to compare yet.</p>;
+  if (!h) return <p class="loot-note muted">No loot history for this target yet.</p>;
   return (
     <p class="loot-note">
-      Your loot history: {fmtNum(h.timesLooted)} successful steals · {fmtDur(h.timeSpentMs)} on this target.{' '}
-      <span class="muted">"Got" against what today's chances and your current bonuses predict; click a drop for its distribution.</span>
+      Your loot history: {fmtNum(h.timesLooted)} successful steals · {fmtDur(h.timeSpentMs)} on this target.
     </p>
   );
 }

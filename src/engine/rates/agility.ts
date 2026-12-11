@@ -253,9 +253,8 @@ export function rates(rc: RateContext, skill: string): SkillRates {
         { type: 'MelvorBase:GainExperience', perAction: 1 },
       ]);
       const notes = ['Fall damage / death risk is not modeled.', 'Technique XP is not part of the skill XP shown.'];
-      if (otherCurrencies.length) notes.push(`Also rewards ${otherCurrencies.map((c) => itemName(ix, c)).join(', ')} (listed in currencyPerAction, not valued).`);
-      if (course.timedCompletionRewards) notes.push('Timed rewards use the expected failure-free run time (skips averaged).');
-      if (randomProducts.length) notes.push('Obstacle rewards follow the game rule: only the most likely reward can drop, and it is lost when any obstacle fails before its obstacle completes.');
+      if (otherCurrencies.length) notes.push(`Also rewards ${otherCurrencies.map((c) => itemName(ix, c)).join(', ')} (not counted in gold).`);
+      if (randomProducts.length) notes.push('Only the most likely obstacle reward can drop, and a failed obstacle before it loses it.');
       row.notes = notes;
       rows.push(row);
     }

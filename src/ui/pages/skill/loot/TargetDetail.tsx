@@ -264,7 +264,6 @@ export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: stri
         <h4>Drops</h4>
         <DropTable rc={rc} t={t} names={props.names} initialDrop={props.initialDrop} />
       </section>
-      {t.unlocked && <GearSwapsSection rc={rc} recipe={t.recipe} />}
       <div class="skillpage-detail-grid">
         <SurvivalSection rc={rc} t={t} />
         <StealthSection t={t} />
@@ -272,6 +271,7 @@ export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: stri
         <BonusSection title="Heist bonuses" items={t.heistBonuses} />
         <BonusSection title="Distractions" items={t.distractions} />
       </div>
+      {t.unlocked && <GearSwapsSection rc={rc} recipe={t.recipe} />}
     </div>
   );
 }

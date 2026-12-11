@@ -36,7 +36,6 @@ export function ProfilesPage() {
   return (
     <section>
       <h1>Profiles</h1>
-      <p class="muted">One profile per character; importing a save of a known character adds a snapshot to its history.</p>
       {app.profiles.length === 0 && (
         <p>
           No profiles yet. <a href="#/import">Import a save</a>.

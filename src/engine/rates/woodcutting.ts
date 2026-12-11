@@ -140,8 +140,8 @@ export function rates(rc: RateContext, skill: string): SkillRates {
         const stacks = active.find(([id]) => id === eff.id)?.[1] ?? 0;
         lines.push({ label: `${eff.name} (one stack per cut)`, value: `items per cut ${total(a).toFixed(2)} without -> ${total(b).toFixed(2)} with${isActive ? `; ${stacks} stacks active now (included above)` : ''}` });
         notes.push(isActive
-          ? `${eff.name}: the ${stacks} saved stacks are included in these rates until they are used up (one per cut).`
-          : `${eff.name}: rates exclude it because no stacks are active in the save (see the breakdown for the boosted yield).`);
+          ? `${eff.name}: ${stacks} stacks active, included until used up.`
+          : `${eff.name}: no stacks active, not included.`);
       }
       const app = applicationChance(engine, skill, tree.id, eff.id);
       if (app > 0) {

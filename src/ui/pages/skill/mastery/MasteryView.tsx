@@ -16,8 +16,8 @@ function progressText(t: MasteryTaskView): string {
   return t.target != null ? `${fmtNum(t.progress ?? 0)} / ${fmtNum(t.target)}` : '—';
 }
 
-/** "15 min – 1 h 29 min": the middle 8 in 10 simulated runs. */
-const range = (s: TimeSpread) => `${hrs(s.p10)} – ${hrs(s.p90)}`;
+/** "8 in 10: 15 min – 1 h 29 min" (drops are random; the middle 8 in 10 simulated runs). */
+const range = (s: TimeSpread) => `8 in 10: ${hrs(s.p10)} – ${hrs(s.p90)}`;
 
 function PathTable(props: { path: CheapestPath }) {
   const p = props.path;
@@ -28,8 +28,8 @@ function PathTable(props: { path: CheapestPath }) {
           <tr key={l.rowId} class="mastery-leg">
             <th><ItemLabel name={l.rowName} icon={l.rowIcon} /></th>
             <th class="num">{fmtNum(l.points)} pts</th>
-            <th class="num" title={l.spread ? `At average drop rates. 8 in 10 simulated runs take ${range(l.spread)} (median ${hrs(l.spread.p50)}).` : undefined}>
-              {hrs(l.hours)}
+            <th class="num" title={l.spread ? `Average over simulated runs (drops are random; a leg lasts until its last task is done). At average drop rates the last task alone: ${hrs(l.hours)}.` : undefined}>
+              {hrs(l.spread ? l.spread.mean : l.hours)}
               {l.spread && <div class="mastery-range">{range(l.spread)}</div>}
             </th>
           </tr>,
@@ -44,8 +44,8 @@ function PathTable(props: { path: CheapestPath }) {
             <tr key={`${l.rowId}:${s.taskId}`} class="mastery-leg-task">
               <td>{s.name}</td>
               <td class="num muted">{fmtNum(s.points)} pts</td>
-              <td class="num muted" title={s.random ? 'Random drop: at the average drop rate' : undefined}>
-                {s.hours < l.hours - 1e-9 ? `done at ${s.random ? '~' : ''}${hrs(s.hours)}` : s.random ? 'slowest, random' : 'slowest'}
+              <td class="num muted">
+                {s.hours < l.hours - 1e-9 ? `done at ${s.random ? '~' : ''}${hrs(s.hours)}` : 'last'}
               </td>
             </tr>
           )),
@@ -54,7 +54,7 @@ function PathTable(props: { path: CheapestPath }) {
           <th>Total</th>
           <th class="num">{fmtNum(p.points)} pts</th>
           <th class="num">
-            ≈ {hrs(p.totalHours)}
+            ≈ {hrs(p.spread ? p.spread.mean : p.totalHours)}
             {p.spread && <div class="mastery-range">{range(p.spread)}</div>}
           </th>
         </tr>
@@ -91,22 +91,9 @@ function Header(props: { view: View }) {
           ) : (
             <PathTable path={path} />
           )}
-          {path.spread && (
-            <p class="mastery-note">
-              Times are at average drop rates. Drops are random: in 2,000 simulated runs of this plan, 8 in 10 take {range(path.spread)}
-              (median {hrs(path.spread.p50)}), 1 in 10 longer than {hrs(path.spread.p90)}. "done at" is the average.
-            </p>
-          )}
-          {path.steps.length > 0 && path.oneByOneHours > path.totalHours * 1.02 && (
-            <p class="mastery-note">One task at a time instead (at average rates): {hrs(path.oneByOneHours)}.</p>
-          )}
           {!path.reachable && path.steps.length > 0 && (
-            <p class="mastery-note">These tasks reach {fmtNum(path.points)} of the {fmtNum(path.missing)} points missing; the rest have no time estimate.</p>
+            <p class="mastery-note">Reaches {fmtNum(path.points)} of {fmtNum(path.missing)} points; the other tasks have no time estimate.</p>
           )}
-          {path.excludedTasks > 0 && (
-            <p class="mastery-note">{path.excludedTasks} task(s) worth {fmtNum(path.excludedPoints)} pts left out (no estimate, blocked{props.view.bankOnly ? ' or not feasible from the bank' : ''}).</p>
-          )}
-          <p class="mastery-note">{path.method}</p>
         </div>
       )}
     </div>
@@ -162,7 +149,6 @@ function ActionLabel(props: { est: TaskEstimate; alsoAdvances?: number }) {
 /** One craft that finishes several tasks together, with the tasks it finishes by its best stopping point. */
 function ComboRow(props: { c: CraftCombo; skill: string }) {
   const { c } = props;
-  const finished = c.tasks.slice(0, c.best.count);
   return (
     <Expander
       stateKey={`skill:${props.skill}:mastery:combo:${c.rowId}`}
@@ -172,7 +158,7 @@ function ComboRow(props: { c: CraftCombo; skill: string }) {
           <span class="muted">{c.best.count} tasks in {hrs(c.best.hours)}</span>
           <span class="num">{fmtNum(c.best.points)} pts</span>
           <span class="num">{pph(c.best.pointsPerHour)}</span>
-          <span class="num pos" title={`One by one, each with its own best craft: ${hrs(c.separateHours)}`}>{fmtPct(c.saved, 0)} less time</span>
+          <span class="num pos" title={`One by one: ${hrs(c.separateHours)}`}>{fmtPct(c.saved, 0)} less time</span>
         </span>
       }
     >
@@ -187,10 +173,6 @@ function ComboRow(props: { c: CraftCombo; skill: string }) {
           </div>
         ))}
       </div>
-      <p class="mastery-note">
-        Every matching task progresses at once, so sticking to {c.rowName} finishes {finished.map((t) => t.name).join(', ')} together
-        in {hrs(c.best.hours)}. One by one, each with its own best craft, they take {hrs(c.separateHours)}.
-      </p>
     </Expander>
   );
 }
@@ -203,9 +185,6 @@ function Combos(props: { view: View }) {
   return (
     <div class="mastery-section mastery-combos">
       <h3>One craft, several tasks</h3>
-      <p class="mastery-note" style={{ margin: '0 0 6px' }}>
-        Crafts that push several open tasks at the same time, at their best stopping point, compared with doing the same tasks one by one.
-      </p>
       {top.map((c) => <ComboRow key={c.rowId} c={c} skill={props.view.skill} />)}
       {rest.length > 0 && (
         <Expander stateKey={`skill:${props.view.skill}:mastery:combos-more`} summary={<span class="muted">{rest.length} more craft{rest.length > 1 ? 's' : ''}</span>}>
@@ -312,7 +291,7 @@ export function MasteryContent(props: MasteryViewProps) {
         <Toggle checked={props.bankOnly} onChange={(b) => props.onBankOnly?.(b)} title="Only count actions the bank can supply">Bank-only</Toggle>
       </div>
       {view.bankOnly && rows.length > 0 && rows.every((r) => r.infeasible) && (
-        <p class="muted">The bank cannot finish any task. Tasks below show how far it gets and the time if the resources were available.</p>
+        <p class="muted">Your bank can't finish any task. Times below assume the resources were there.</p>
       )}
       <Combos view={view} />
       <div class="mastery-list">

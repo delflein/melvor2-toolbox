@@ -146,7 +146,7 @@ export function rates(rc: RateContext, skill: string): SkillRates {
       for (const c of colls) addTo(outputs, c.item, rolls * (c.weight / wSum) * ((c.minQuantity + c.maxQuantity) / 2));
       xpPerAction *= xpMult;
       extraBreakdown.push({ label: `Reward mode: ${mode!.name}`, value: `XP x${xpMult.toFixed(3)}, sale value x${saleMult.toFixed(3)}, ${rolls.toFixed(3)} collectables` });
-      notes.push(`${mode!.name} active in the save: products are sold for GP instead of produced; the bonus XP / sale value only counts when the first of the recipe's steps rolls it.`);
+      notes.push(`${mode!.name} is on: products are sold for GP instead of produced.`);
     } else if (modeActive && mode!.rewards) {
       // Astral Offerings: with chance 1 - 0.99^steps the products are replaced by a gift item (XP still granted)
       const q = 1 - Math.pow(0.99, r.steps);
@@ -155,13 +155,13 @@ export function rates(rc: RateContext, skill: string): SkillRates {
         if (levelOfRecipe(r) >= rew.minLevel && levelOfRecipe(r) <= rew.maxLevel) addTo(outputs, rew.item, q * rew.quantity);
       }
       extraBreakdown.push({ label: `Reward mode: ${mode!.name}`, value: `${fmtPct(q)} chance to give a gift instead of products` });
-      notes.push(`${mode!.name} active in the save: ${fmtPct(q)} of crafts give a gift instead of the products.`);
+      notes.push(`${mode!.name} is on: ${fmtPct(q)} of crafts give a gift instead of the products.`);
     } else {
       normalOutputs(1);
     }
     if (modes.length && !modeActive) {
       const avail = modes.filter((m) => isAllowed(m, r.category)).map((m) => m.name);
-      if (avail.length) notes.push(`Alternative reward modes (${avail.join(', ')}) exist for this recipe; the save has none selected, so normal rewards are assumed.`);
+      if (avail.length) notes.push(`Other reward modes for this recipe: ${avail.join(', ')}.`);
     }
 
     const st = requirementsStatus(rc, r.requirements);

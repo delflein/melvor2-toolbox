@@ -13,7 +13,7 @@ export function SnapshotView(props: { summary: PlayerSummary; mine?: PlayerSumma
   return (
     <div class="friends">
       <h1>Snapshot</h1>
-      <p class="muted">Read-only summary from a shared link. It is a copy of what the sender had when they made the link.</p>
+      <p class="muted">Shared snapshot (read-only).</p>
       {props.mine && (
         <p>
           <button class="btn small" onClick={() => setCmp(!cmp)}>

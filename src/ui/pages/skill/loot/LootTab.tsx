@@ -60,7 +60,6 @@ export function LootTab(props: { initialSelected?: string | null; initialSort?: 
   };
   return (
     <div class="loot">
-      <p class="muted loot-note">Odds for your current stealth, stages, stun time and fortune. Click a target to open its drops, survival and stealth right below it.</p>
       <div class="loot-scroll">
       <table class="data loot-overview">
         <thead>
@@ -110,7 +109,7 @@ export function LootTab(props: { initialSelected?: string | null; initialSort?: 
               <tr key={`${t.recipe}#detail`} class="loot-detail-row">
                 <td colSpan={COLS.length + 1}>
                   <div class="loot-detail-wrap">
-                    {t.unlocked ? null : <p class="muted">Locked: {t.lockedByAccess ? t.lockedReason : `requires level ${t.levelRequired}`}. Numbers show what you would get once it is unlocked.</p>}
+                    {t.unlocked ? null : <p class="muted">Locked: {t.lockedByAccess ? t.lockedReason : `requires level ${t.levelRequired}`}. Numbers as if unlocked.</p>}
                     <TargetDetail key={t.recipe} rc={rc} t={t} name={names.get(t.recipe) ?? t.recipe} names={names} initialDrop={props.initialDrop} />
                   </div>
                 </td>

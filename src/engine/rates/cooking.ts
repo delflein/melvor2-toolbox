@@ -89,7 +89,6 @@ export function rates(rc: RateContext, skill: string): SkillRates {
     const req = requirementsStatus(rc, r.requirements);
     const notes: string[] = [];
     if (success < 1) notes.push(`Failed cooks (${fmtPct(1 - success)}) lose the ingredients and give no product or XP.`);
-    if ((r.steps ?? 0) > 0) notes.push('Recipe has steps in the data; the Cooking timer ignores them.');
 
     const breakdown: BreakdownLine[] = [
       { label: 'Base cook time', value: fmtMs(r.baseInterval) },

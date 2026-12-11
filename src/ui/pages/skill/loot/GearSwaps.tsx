@@ -86,7 +86,6 @@ export function GearSwapsSection(props: { rc: RateContext; recipe: string }) {
   return (
     <section class="loot-section">
       <h4>Gear swaps (items you own)</h4>
-      <p class="loot-line">Each swap on its own, against what you have equipped now. Mastery tasks: time to finish on this target.</p>
       <div class="loot-swaps">
         {swaps.map((g) => <SwapCard key={`${g.slot}:${g.in.item}`} rc={props.rc} g={g} />)}
       </div>

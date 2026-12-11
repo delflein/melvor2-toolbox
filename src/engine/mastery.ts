@@ -242,8 +242,6 @@ export interface CheapestPath {
   /** Open tasks left out because they have no estimate / are blocked / not feasible with the bank. */
   excludedTasks: number;
   excludedPoints: number;
-  /** How the number was obtained; shown as the footnote of the path. */
-  method: string;
 }
 
 export interface MasteryHeader {
@@ -564,7 +562,7 @@ function matchGoal(env: Env, g: Goal, row: ActionRate): Match | null {
       const ctx = eng.ctx('WoodcuttingAction', { skill: env.skill, recipe: row.actionId });
       const gs = (name: string) => eng.stat({ type: 'MelvorBase:WoodcuttingAction', name }, ctx).total;
       const hp = Math.max(1, Math.ceil(((r.baseMaxHealth ?? 1) + gs('FlatMaxHealth')) * (1 + gs('PercentMaxHealth'))));
-      return { perAction: hp, unit: 'damage', approx: 'Damage per cut taken as the tree\'s health (overkill and double-damage hits not modelled).' };
+      return { perAction: hp, unit: 'damage' };
     }
     case 'WoodcuttingInstantCut': {
       if (!r || (g.recipe != null && row.actionId !== g.recipe)) return null;
@@ -581,23 +579,23 @@ function matchGoal(env: Env, g: Goal, row: ActionRate): Match | null {
       return row.actionId === g.recipe ? { perAction: 1, unit: 'rocks' } : null;
     case 'MiningEarlyBreak':
       if (!r) return null;
-      return { perAction: earlyBreakPerYield(env, row, r), unit: 'early breaks', approx: 'Early break = a hit that yields before the rock\'s progress is full; the final hit counts like any other roll.' };
+      return { perAction: earlyBreakPerYield(env, row, r), unit: 'early breaks' };
     case 'ActionGainItemValue': {
       if (g.currency !== 'MelvorBase:GoldPieces' && g.currency != null) return null;
       // Game (ActiveGainItemValueGoal): only items added to the bank count (quantity x sell value); currency gold does not. Optional item filter.
       const outs = g.item != null ? row.outputsPerAction.filter((o) => o.item === g.item) : row.outputsPerAction;
       const perAction = amountsGp(env.rc.ix, outs);
-      return perAction > 0 ? { perAction, unit: 'GP of items', approx: 'Sell value of the items the action adds to the bank (currency gold not counted).' } : null;
+      return perAction > 0 ? { perAction, unit: 'GP of items' } : null;
     }
     case 'ItemGained': {
       const q = row.outputsPerAction.find((o) => o.item === g.item)?.quantity ?? 0;
       const ev = row.dropEventsPerAction?.[g.item as string];
-      return q > 0 ? { perAction: q, unit: 'items gained', approx: 'Expected quantity of the item per action (drops with tiny chances give long estimates).', ...(ev && ev > 0 ? { eventsPerAction: ev } : {}) } : null;
+      return q > 0 ? { perAction: q, unit: 'items gained', ...(ev && ev > 0 ? { eventsPerAction: ev } : {}) } : null;
     }
     case 'FiremakingBurnRecipe':
       return row.actionId === g.recipe ? { perAction: 1, unit: 'burns' } : null;
     case 'FishingFishRecipe':
-      return row.actionId === g.recipe ? { perAction: 1, unit: 'catches', approx: 'Every cast counted, including junk rolls.' } : null;
+      return row.actionId === g.recipe ? { perAction: 1, unit: 'catches' } : null;
     case 'ArtisanCreateRecipe': {
       if (!r || !same(g.recipe, r.id) || !same(g.category, r.category) || !same(g.subcategory, r.subcategory)) return null;
       return g.useOutputQuantity ? { perAction: outputQuantity(row, r), unit: 'items made' } : { perAction: 1, unit: 'crafts' };
@@ -607,7 +605,7 @@ function matchGoal(env: Env, g: Goal, row: ActionRate): Match | null {
     case 'ArtisanCompleteStep': {
       if (!r || !same(g.subcategory, r.subcategory) || !same(g.category, r.category) || !same(g.recipe, r.id)) return null;
       const steps = Math.max(1, Math.trunc((r.steps ?? 1) + stat(env, row, 'FlatSteps')));
-      return { perAction: steps, unit: 'steps', approx: 'Every step of a craft counted (steps skipped by a skip-step roll included).' };
+      return { perAction: steps, unit: 'steps' };
     }
     case 'ArtisanSkipStep': {
       if (!r) return null;
@@ -618,19 +616,19 @@ function matchGoal(env: Env, g: Goal, row: ActionRate): Match | null {
     case 'ArtisanPreserveItem': {
       if (!r) return null;
       const q = preservedPerAction(env, row, r, str(g.item));
-      return q > 0 ? { perAction: q, unit: `${nameOf(env.rc, env.skill, str(g.item))} preserved`, approx: 'Preserved ingredients = quantity x preservation chance.' } : null;
+      return q > 0 ? { perAction: q, unit: `${nameOf(env.rc, env.skill, str(g.item))} preserved` } : null;
     }
     case 'CookRecipe': {
       if (!r || !same(g.recipe, r.id) || !same(g.subcategory, r.subcategory) || !same(g.category, r.category)) return null;
       return g.useOutputQuantity
-        ? { perAction: outputQuantity(row, r), unit: 'items cooked', approx: 'Expected output quantity (burnt cooks excluded via the row\'s outputs).' }
+        ? { perAction: outputQuantity(row, r), unit: 'items cooked' }
         : { perAction: 1, unit: 'cooks' };
     }
     case 'PreserveCookingItem':
     case 'PreserveHerbloreItem': {
       if (!r) return null;
       const q = preservedPerAction(env, row, r, str(g.item));
-      return q > 0 ? { perAction: q, unit: 'ingredients preserved', approx: 'Preserved ingredients = quantity x preservation chance.' } : null;
+      return q > 0 ? { perAction: q, unit: 'ingredients preserved' } : null;
     }
     case 'HerbloreBrewPotionCategory':
       return r && same(g.category, r.category) && same(g.potency, r.potency) ? { perAction: 1, unit: 'potions' } : null;
@@ -642,7 +640,7 @@ function matchGoal(env: Env, g: Goal, row: ActionRate): Match | null {
       return row.category === g.location ? { perAction: 1, unit: 'animals' } : null;
     case 'HuntingTrapAnimal':
       return row.actionId === g.animal
-        ? { perAction: 1, unit: 'animals', approx: g.usingBait ? 'Needs bait in the trap.' : g.withoutFail ? 'Needs a streak without failed traps; treated as plain trapping.' : undefined }
+        ? { perAction: 1, unit: 'animals', approx: g.usingBait ? 'Needs bait in the trap.' : g.withoutFail ? 'Needs a streak without failed traps.' : undefined }
         : null;
     case 'ThievingPickpocketTargetType':
       return r && row.category === g.location && r.recipeType === g.targetType ? { perAction: 1, unit: 'pickpockets' } : null;
@@ -652,7 +650,7 @@ function matchGoal(env: Env, g: Goal, row: ActionRate): Match | null {
 }
 
 /** Goal types that can be estimated at all (used for the reason text of the rest). */
-const NO_ENGINE_REASON = 'No rate engine for this skill (combat is covered last).';
+const NO_ENGINE_REASON = 'No time estimates for this skill yet.';
 
 // ------------------------------------------------------------------------------------------------ main
 
@@ -1177,7 +1175,6 @@ function cheapestPath(
     reachable: points >= missing,
     excludedTasks,
     excludedPoints,
-    method: 'Tasks on the same action are done together: the time on an action lasts until its slowest task is done. Progress a task makes on another action of the plan is not added up, so at average rates the real time is at most this.',
   };
 }
 

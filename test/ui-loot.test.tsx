@@ -32,13 +32,13 @@ describe.skipIf(!fixturesAvailable())('Thieving Loot tab', async () => {
   for (const name of ['live', 'old'] as const) {
     describe(name, () => {
       const player = fx[name];
-      it('overview lists targets and a hint', () => {
+      it('overview lists targets', () => {
         const html = renderWithApp(<LootTab />, fx, { player });
         clean(html);
         expect(html).toContain('Best ever');
         expect(html).toContain('Death/h');
         expect(html).toContain('Citizen');
-        expect(html).toContain('right below it');
+        expect(html).not.toContain('right below it');
         expect(html).not.toContain('loot-detail-row');
       });
       it('detail sections', () => {

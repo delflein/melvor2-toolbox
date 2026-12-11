@@ -157,7 +157,7 @@ function forecastOne(rc: RateContext, a: ActiveActionState, row: ActionRate | un
   const notes: string[] = [];
   const empty: ForecastResult = { durationMs: 0, xp: [], levelUps: [], produced: [], consumed: [], currencySpent: {}, actions: 0 };
   if (!row) {
-    notes.push(unsupported ?? `No rate row matches ${a.recipe ?? 'the running action'}; no forecast possible.`);
+    notes.push(unsupported ?? 'No forecast for the running action.');
     return {
       skill: a.skill, skillName: sName, actionId: a.recipe, actionName: a.recipe ? String(a.recipe).replace(/^.*:/, '') : sName,
       rate: null, xpPerHour: 0, otherXpPerHour: [], actionsPerHour: 0, runsForMs: Infinity, runsOutAt: Infinity,
@@ -209,11 +209,8 @@ function forecastOne(rc: RateContext, a: ActiveActionState, row: ActionRate | un
   }
 
   if (a.stepsRemaining != null) {
-    notes.push('The craft already in progress (partial steps and timer) is ignored; the effect is at most one craft.');
   } else {
-    notes.push('Partial progress of the current action is ignored.');
   }
-  if (a.bottlesRemaining != null) notes.push('Bottles left in the current brew are ignored.');
   if (row.notes) notes.push(...row.notes);
 
   return {

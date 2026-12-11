@@ -214,9 +214,8 @@ export function rates(rc: RateContext, skill: string): SkillRates {
     ];
     row.breakdown = [...lines, ...row.breakdown];
     const notes = ['Journal XP and bait-less rare collectables are not valued; catch quantity assumes the average size roll.'];
-    if (!trapless && !trapId) notes.push('No trap selected for this animal in the save: computed without trap bonuses and cost.');
+    if (!trapless && !trapId) notes.push('No trap selected for this animal: no trap bonuses or cost.');
     if (noTrap) notes.push('Trapping success chance is 0: this animal cannot be trapped with the current setup.');
-    if (capped) notes.push('Attempt count truncated at 400.');
     if ((a.surveyingProducts?.length ?? 0) > 0) notes.push('Surveying products: first grant per animal only.');
     row.notes = notes;
     rows.push(row);
