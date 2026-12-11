@@ -8,6 +8,7 @@ import { fmtStat } from '../improve/format.ts';
 import { HistoryNote, LuckDetail, StandCell, useLuck } from './LuckPanel.tsx';
 import { useViewState } from '../../../state/viewState.ts';
 import { KIND_LABEL, KIND_ORDER, fmtChance, fmtDropChance } from './format.ts';
+import { GearSwapsSection } from './GearSwaps.tsx';
 
 function DropName(props: { rc: RateContext; d: DropStat; names: Map<string, string> }) {
   const { rc, d } = props;
@@ -263,6 +264,7 @@ export function TargetDetail(props: { rc: RateContext; t: TargetLoot; name: stri
         <h4>Drops</h4>
         <DropTable rc={rc} t={t} names={props.names} initialDrop={props.initialDrop} />
       </section>
+      {t.unlocked && <GearSwapsSection rc={rc} recipe={t.recipe} />}
       <div class="skillpage-detail-grid">
         <SurvivalSection rc={rc} t={t} />
         <StealthSection t={t} />

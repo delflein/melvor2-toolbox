@@ -37,3 +37,8 @@
 .loot-stand-text { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Drop table: the columns from the save's loot history form their own group. */
 .loot-table th.loot-luck-col, .loot-table td.loot-luck-col { border-left: 1px solid var(--border); padding-left: 12px; }
+.loot-swaps { display: flex; flex-wrap: wrap; gap: 12px; }
+.loot-swap { flex: 1 1 380px; max-width: 560px; min-width: 0; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+.loot-swap-head { font-weight: 600; margin-bottom: 2px; }
+.loot-swap-table { margin-top: 6px; width: 100%; }
+.loot-swap-table th { font-size: 11px; font-weight: 600; color: var(--muted); }

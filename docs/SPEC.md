@@ -108,6 +108,9 @@ Thieving keeps XP · Gold · Mastery · Improve for quick comparison and adds a 
   - Without the key, show lockpicks per hour and how long the stock lasts.
   - Point out the key, which is never used up and gives +500 stealth and +50 fortune on that chest.
 - **Heist bonuses** (heists) and **distractions** (buy once, own forever; may need other skills): what each does, its requirement, and whether the player has it.
+- **Gear swaps** (interview 2026-12-11): owned toolbelt items (bank, not equipped) that fit an unlocked slot, each swapped in on its own against the current setup.
+  - Listed when it improves at least one of: success, death chance, rare / completion drops per hour, gold/h, XP/h, time to finish an open mastery task on this target.
+  - Shows those numbers now and with the swap, losses included (e.g. stealth traded for rare loot on a target that stays at 100 %). Rare-drop gains first. Hidden when there is none.
 - **Luck panel** (not on the first view; opened per target): drop counts from the save's loot history.
   - For each drop, the actual count against the expected distribution for the player's number of successful steals.
   - A bell curve with the player's position marked as a percentile.

@@ -468,8 +468,8 @@ function setSources(rc: RateContext, player: PlayerState): ModifierSource[] {
   return hit;
 }
 
-/** Recomputes only `skill` under the change. */
-export function whatIfRates(rc: RateContext, skill: string, change: WhatIf): { rates: SkillRates; metrics: SkillMetrics } {
+/** The rate context under the change (set bonuses re-derived when the toolbelt changes). */
+export function whatIfContext(rc: RateContext, change: WhatIf): RateContext {
   let add = change.add ?? [];
   let removeIds = change.removeIds ?? [];
   if (change.player && change.player.toolbelt !== rc.player.toolbelt) {
@@ -478,8 +478,12 @@ export function whatIfRates(rc: RateContext, skill: string, change: WhatIf): { r
     removeIds = [...removeIds, ...rc.engine.sources.filter((x) => x.id.startsWith('set:')).map((x) => x.id)];
     add = [...add, ...fresh];
   }
-  const rc2 = withEngine(change.player ? { ...rc, player: change.player } : rc, rc.engine.withChanges(add, removeIds));
-  const rates = computeSkillRates(rc2, skill);
+  return withEngine(change.player ? { ...rc, player: change.player } : rc, rc.engine.withChanges(add, removeIds));
+}
+
+/** Recomputes only `skill` under the change. */
+export function whatIfRates(rc: RateContext, skill: string, change: WhatIf): { rates: SkillRates; metrics: SkillMetrics } {
+  const rates = computeSkillRates(whatIfContext(rc, change), skill);
   return { rates, metrics: metricsOf(rates) };
 }
 
@@ -536,6 +540,18 @@ const toolbeltSource = (item: Item, isPotion: boolean, skill: string, data: Rate
 
 function patchToolbelt(player: PlayerState, skill: string, slot: string, item: string): PlayerState {
   return { ...player, toolbelt: { ...player.toolbelt, [skill]: { ...player.toolbelt[skill], [slot]: { item, quantity: 1 } } } };
+}
+
+/** Rate context with `item` in toolbelt slot `slot` of `skill` (replacing what is there). */
+export function toolbeltSwapContext(rc: RateContext, skill: string, slot: string, item: Item, quantity = 1): RateContext {
+  const cur = (rc.player.toolbelt[skill] ?? {})[slot];
+  const player = patchToolbelt(rc.player, skill, slot, item.id);
+  player.toolbelt[skill]![slot] = { item: item.id, quantity: Math.max(1, quantity) };
+  return whatIfContext(rc, {
+    add: [toolbeltSource(item, (item.capabilities?.toolbelt?.fitsInSlot ?? '').endsWith('Potion'), skill, rc.data)],
+    removeIds: cur ? [`toolbelt:${cur.item}`] : [],
+    player,
+  });
 }
 
 function toolbeltCandidates(rc: RateContext, skill: string): ToolbeltCandidate[] {

@@ -287,12 +287,14 @@ function survivalView(rc: RateContext, c: ThievingCalc, flow: TargetFlow): Survi
 
 // ===================================================================================================== main
 /** Loot view of every listed thieving target (same rows as the Thieving rate tabs, in game order). */
-export function thievingLoot(rc: RateContext): TargetLoot[] {
+/** Every listed target, or only `only` (a recipe id). */
+export function thievingLoot(rc: RateContext, only?: string): TargetLoot[] {
   const calcs = thievingCalcs(rc);
   const rateRows = new Map(computeSkillRates(rc, THIEVING).rows.map((r) => [r.actionId, r]));
   const level = levelOf(rc.player, THIEVING);
   const out: TargetLoot[] = [];
   for (const r of rc.data.recipes.thieving) {
+    if (only && r.id !== only) continue;
     const row = rateRows.get(r.id);
     if (!row) continue; // not listed in the game
     const c = calcs.get(r.id)!;
