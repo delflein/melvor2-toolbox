@@ -38,13 +38,19 @@ describe.skipIf(!fixturesAvailable())('Thieving Loot tab', async () => {
         expect(html).toContain('Best ever');
         expect(html).toContain('Death/h');
         expect(html).toContain('Citizen');
-        expect(html).toContain('Select a target');
+        expect(html).toContain('right below it');
+        expect(html).not.toContain('loot-detail-row');
       });
       it('detail sections', () => {
         const html = renderWithApp(<LootTab initialSelected="MelvorBase:Citizen" />, fx, { player });
         clean(html);
         for (const s of ['Drops', 'Survival', 'Stealth', 'Chance per success', '90 % within', 'Luck check']) expect(html).toContain(s);
         expect(html).toContain('Death chance per hour');
+        // The detail sits in the row right after Citizen, not below the whole table.
+        const row = html.indexOf('loot-detail-row');
+        expect(row).toBeGreaterThan(html.indexOf('Citizen'));
+        expect(html.indexOf('</tr>', html.indexOf('Citizen'))).toBeLessThan(row);
+        expect(html.slice(html.indexOf('</tr>', html.indexOf('Citizen')) + 5, row)).toMatch(/^<tr[^>]*$/);
       });
       it('luck panel opens with a history message or counts', () => {
         const id = 'MelvorBase:Citizen';

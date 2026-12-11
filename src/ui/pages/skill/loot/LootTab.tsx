@@ -57,10 +57,10 @@ export function LootTab(props: { initialSelected?: string | null; initialSort?: 
       default: return fmtGp(t.gpPerHour) + '/h';
     }
   };
-  const sel = loot.find((t) => t.recipe === selected);
   return (
     <div class="loot">
-      <p class="muted loot-note">Odds for your current stealth, stages, stun time and fortune. Click a target for its drops, survival and stealth.</p>
+      <p class="muted loot-note">Odds for your current stealth, stages, stun time and fortune. Click a target to open its drops, survival and stealth right below it.</p>
+      <div class="loot-scroll">
       <table class="data loot-overview">
         <thead>
           <tr>
@@ -73,16 +73,21 @@ export function LootTab(props: { initialSelected?: string | null; initialSort?: 
           </tr>
         </thead>
         <tbody>
-          {unlockedRows.map((t) => {
+          {unlockedRows.flatMap((t) => {
             const r = recipes.get(t.recipe);
             const open = selected === t.recipe;
             const type = typeLabel(r?.recipeType ?? '');
-            return (
+            const row = (
               <tr
                 key={t.recipe}
                 class={`clickable${t.unlocked ? '' : ' locked'}${open ? ' selected' : ''}`}
                 aria-expanded={open}
-                onClick={() => setSelected(open ? null : t.recipe)}
+                onClick={(e) => {
+                  const el = e.currentTarget as HTMLElement;
+                  setSelected(open ? null : t.recipe);
+                  // Closing a detail above this row shifts it up; keep the clicked row on screen.
+                  requestAnimationFrame(() => el.scrollIntoView?.({ block: 'nearest' }));
+                }}
               >
                 <td>
                   <span class="skillpage-action">
@@ -98,18 +103,22 @@ export function LootTab(props: { initialSelected?: string | null; initialSort?: 
                 ))}
               </tr>
             );
+            if (!open) return [row];
+            return [
+              row,
+              <tr key={`${t.recipe}#detail`} class="loot-detail-row">
+                <td colSpan={COLS.length + 1}>
+                  <div class="loot-detail-wrap">
+                    {t.unlocked ? null : <p class="muted">Locked: {t.lockedByAccess ? t.lockedReason : `requires level ${t.levelRequired}`}. Numbers show what you would get once it is unlocked.</p>}
+                    <TargetDetail key={t.recipe} rc={rc} t={t} name={names.get(t.recipe) ?? t.recipe} names={names} initialLuck={props.initialLuck} initialDrop={props.initialDrop} />
+                  </div>
+                </td>
+              </tr>,
+            ];
           })}
         </tbody>
       </table>
-      {sel ? (
-        <>
-          <h3 class="loot-title">{names.get(sel.recipe) ?? sel.recipe}</h3>
-          {sel.unlocked ? null : <p class="muted">Locked: {sel.lockedByAccess ? sel.lockedReason : `requires level ${sel.levelRequired}`}. Numbers show what you would get once it is unlocked.</p>}
-          <TargetDetail key={sel.recipe} rc={rc} t={sel} name={names.get(sel.recipe) ?? sel.recipe} names={names} initialLuck={props.initialLuck} initialDrop={props.initialDrop} />
-        </>
-      ) : (
-        <Empty>Select a target to see its drops.</Empty>
-      )}
+      </div>
     </div>
   );
 }
