@@ -5,6 +5,9 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
 const RELEASES_URL = 'https://api.github.com/repos/delflein/melvor2-toolbox/releases/latest';
+/** The release page redirects to /releases/tag/<tag>. Not part of GitHub's API, so not under its hourly limit. */
+const RELEASES_PAGE_URL = 'https://github.com/delflein/melvor2-toolbox/releases/latest';
+const DOWNLOAD_BASE_URL = 'https://github.com/delflein/melvor2-toolbox/releases/download';
 const USER_AGENT = 'melvor2-toolbox-desktop';
 const FIRST_CHECK_MS = 10_000;
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
@@ -96,6 +99,45 @@ function pickAsset(release) {
   return { name: a.name, size: a.size, url: a.browser_download_url, sha256: m ? m[1].toLowerCase() : undefined };
 }
 
+/** The release tag a /releases/tag/<tag> url points at; null for anything else. */
+function tagFromReleaseUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname !== 'github.com') return null;
+    const m = /\/releases\/tag\/([^/?#]+)$/.exec(u.pathname);
+    const tag = m ? decodeURIComponent(m[1]) : '';
+    return parseVersion(tag) ? tag : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The portable exe of a tag, named as the release build names it. Size and checksum are unknown here. */
+function assetForTag(tag) {
+  const version = String(tag).replace(/^v/, '');
+  const name = `Melvor2-Toolbox-${version}-portable.exe`;
+  return { name, size: undefined, url: `${DOWNLOAD_BASE_URL}/${encodeURIComponent(tag)}/${name}`, sha256: undefined };
+}
+
+/**
+ * GitHub allows 60 API requests an hour per IP without a login. When that is used up it answers 403 or 429
+ * with x-ratelimit-remaining 0. Returns the time the limit resets (ms), or 0 when it is not a rate limit.
+ * @param {Response} res
+ */
+function rateLimitReset(res) {
+  if (res.status !== 403 && res.status !== 429) return 0;
+  const remaining = res.headers.get('x-ratelimit-remaining');
+  if (res.status === 403 && remaining !== '0') return 0;
+  const reset = Number(res.headers.get('x-ratelimit-reset'));
+  if (Number.isFinite(reset) && reset > 0) return reset * 1000;
+  const retry = Number(res.headers.get('retry-after'));
+  return Date.now() + (Number.isFinite(retry) && retry > 0 ? retry * 1000 : 60 * 60 * 1000);
+}
+
+function clockTime(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 /** Remove a leftover `<exe>.old` from an earlier update. Never throws. */
 async function cleanupOld(exe, opts = {}) {
   const fs = opts.fs ?? nodeFs;
@@ -181,6 +223,8 @@ function createUpdater(opts) {
       const res = await doFetch(asset.url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'follow', signal: ctrl.signal });
       if (!res.ok || !res.body) throw new Error(`Download failed (HTTP ${res.status})`);
       if (res.url && !isAllowedDownloadUrl(res.url)) throw new Error('The download was redirected away from GitHub');
+      const length = Number(res.headers?.get?.('content-length'));
+      const expected = asset.size ?? (Number.isFinite(length) && length > 0 ? length : undefined);
       const hash = crypto.createHash('sha256');
       let got = 0;
       let lastPct = -1;
@@ -189,7 +233,7 @@ function createUpdater(opts) {
           arm();
           got += chunk.length;
           hash.update(chunk);
-          const pct = asset.size ? Math.min(100, Math.floor((got / asset.size) * 100)) : 0;
+          const pct = expected ? Math.min(100, Math.floor((got / expected) * 100)) : 0;
           if (pct !== lastPct) {
             lastPct = pct;
             set({ progress: pct / 100 });
@@ -198,7 +242,8 @@ function createUpdater(opts) {
         },
       });
       await pipeline(Readable.fromWeb(res.body), meter, fs.createWriteStream(target), { signal: ctrl.signal });
-      if (got !== asset.size) throw new Error(`Downloaded file has the wrong size (${got} of ${asset.size} bytes)`);
+      if (expected !== undefined && got !== expected) throw new Error(`Downloaded file has the wrong size (${got} of ${expected} bytes)`);
+      if (got === 0) throw new Error('The download was empty');
       if (asset.sha256 && hash.digest('hex') !== asset.sha256) throw new Error('Downloaded file does not match its checksum');
     } catch (e) {
       try {
@@ -212,24 +257,67 @@ function createUpdater(opts) {
     }
   }
 
+  /** Latest release from the API: tag, page and the portable asset with size and checksum. */
+  async function fromApi() {
+    const res = await doFetch(RELEASES_URL, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const reset = rateLimitReset(res);
+      const err = new Error(`GitHub answered HTTP ${res.status}`);
+      if (reset) Object.assign(err, { rateLimitedUntil: reset });
+      throw err;
+    }
+    const rel = await res.json();
+    return { tag: String(rel.tag_name ?? ''), url: rel.html_url, asset: pickAsset(rel) };
+  }
+
+  /** Latest release from the release page redirect. Used when the API fails, e.g. its hourly limit is used up. */
+  async function fromPage() {
+    const res = await doFetch(RELEASES_PAGE_URL, {
+      headers: { 'User-Agent': USER_AGENT },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
+    try {
+      await res.body?.cancel();
+    } catch {
+      /* the page itself is not needed */
+    }
+    if (!res.ok) throw new Error(`GitHub answered HTTP ${res.status}`);
+    const tag = tagFromReleaseUrl(res.url);
+    if (!tag) throw new Error('Could not read the latest version from GitHub');
+    return { tag, url: res.url, asset: assetForTag(tag) };
+  }
+
+  async function latestRelease() {
+    try {
+      return await fromApi();
+    } catch (apiErr) {
+      try {
+        return await fromPage();
+      } catch {
+        const until = /** @type {any} */ (apiErr)?.rateLimitedUntil;
+        if (until) throw new Error(`GitHub's hourly limit for update checks is used up. Try again after ${clockTime(until)}`);
+        throw apiErr;
+      }
+    }
+  }
+
   async function check() {
     if (running || status.state === 'ready') return status;
     running = true;
     set({ state: 'checking', error: undefined });
     try {
-      const res = await doFetch(RELEASES_URL, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'application/vnd.github+json' },
-        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
-      });
-      if (!res.ok) throw new Error(`GitHub answered HTTP ${res.status}`);
-      const rel = await res.json();
-      const tag = String(rel.tag_name ?? '');
+      const rel = await latestRelease();
+      const tag = rel.tag;
       if (!isNewer(tag, opts.currentVersion)) {
-        set({ state: 'up-to-date', latest: tag || undefined, url: rel.html_url });
+        set({ state: 'up-to-date', latest: tag || undefined, url: rel.url });
         return status;
       }
-      set({ latest: tag, url: rel.html_url });
-      const asset = pickAsset(rel);
+      set({ latest: tag, url: rel.url });
+      const asset = rel.asset;
       if (!portable || !asset) {
         set({ state: 'available' });
         return status;
@@ -276,7 +364,11 @@ function createUpdater(opts) {
 
 module.exports = {
   RELEASES_URL,
+  RELEASES_PAGE_URL,
   USER_AGENT,
+  tagFromReleaseUrl,
+  assetForTag,
+  rateLimitReset,
   parseVersion,
   compareVersions,
   isAllowedDownloadUrl,

@@ -5,7 +5,7 @@ import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { parseVersion, isNewer, isAllowedDownloadUrl, pickAsset, cleanupOld, swapExecutable, createUpdater } = require('../desktop/src/update.cjs');
+const { parseVersion, isNewer, isAllowedDownloadUrl, pickAsset, cleanupOld, swapExecutable, createUpdater, tagFromReleaseUrl, rateLimitReset, RELEASES_PAGE_URL } = require('../desktop/src/update.cjs');
 const { createHash } = require('node:crypto');
 const { resolveAppPath, mimeFor } = require('../desktop/src/protocol.cjs');
 
@@ -218,6 +218,60 @@ describe('createUpdater', () => {
     });
     expect((await u.check()).state).toBe('up-to-date');
   });
+  const limited = () =>
+    new Response('rate limited', {
+      status: 403,
+      headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) },
+    });
+  const redirected = (url: string) => {
+    const res = new Response('<html></html>', { status: 200 });
+    Object.defineProperty(res, 'url', { value: url });
+    return res;
+  };
+
+  it('falls back to the release page when the API limit is used up', async () => {
+    const exe = join(dir, 'app.exe');
+    writeFileSync(exe, 'old');
+    const urls: string[] = [];
+    const u = createUpdater({
+      currentVersion: '1.0.0',
+      exePath: exe,
+      fetch: (async (url: string) => {
+        urls.push(url);
+        if (url.includes('api.github.com')) return limited();
+        if (url === RELEASES_PAGE_URL) return redirected('https://github.com/delflein/melvor2-toolbox/releases/tag/v2.1.0');
+        return new Response(new Uint8Array(5) as unknown as BodyInit, { status: 200, headers: { 'content-length': '5' } });
+      }) as typeof fetch,
+      relaunch: () => {},
+      quit: () => {},
+    });
+    const s = await u.check();
+    expect(s.state).toBe('ready');
+    expect(s.latest).toBe('v2.1.0');
+    expect(urls[2]).toBe('https://github.com/delflein/melvor2-toolbox/releases/download/v2.1.0/Melvor2-Toolbox-2.1.0-portable.exe');
+    expect(readFileSync(`${exe}.new`).length).toBe(5);
+  });
+  it('is up to date via the release page', async () => {
+    const u = createUpdater({
+      currentVersion: '2.1.0',
+      fetch: (async (url: string) =>
+        url.includes('api.github.com') ? limited() : redirected('https://github.com/delflein/melvor2-toolbox/releases/tag/v2.1.0')) as typeof fetch,
+      relaunch: () => {},
+      quit: () => {},
+    });
+    expect((await u.check()).state).toBe('up-to-date');
+  });
+  it('explains a used-up limit when the fallback fails too', async () => {
+    const u = createUpdater({
+      currentVersion: '1.0.0',
+      fetch: (async (url: string) => (url.includes('api.github.com') ? limited() : new Response('x', { status: 500 }))) as typeof fetch,
+      relaunch: () => {},
+      quit: () => {},
+    });
+    const s = await u.check();
+    expect(s.state).toBe('error');
+    expect(s.error).toMatch(/hourly limit.*Try again after/);
+  });
   it('reports HTTP errors', async () => {
     const u = createUpdater({
       currentVersion: '1.0.0',
@@ -228,6 +282,22 @@ describe('createUpdater', () => {
     const s = await u.check();
     expect(s.state).toBe('error');
     expect(s.error).toMatch(/403/);
+  });
+});
+
+describe('release page helpers', () => {
+  it('reads the tag from the redirect', () => {
+    expect(tagFromReleaseUrl('https://github.com/delflein/melvor2-toolbox/releases/tag/v1.2.3')).toBe('v1.2.3');
+    expect(tagFromReleaseUrl('https://github.com/delflein/melvor2-toolbox/releases/latest')).toBeNull();
+    expect(tagFromReleaseUrl('https://evil.test/releases/tag/v1.2.3')).toBeNull();
+    expect(tagFromReleaseUrl('not a url')).toBeNull();
+  });
+  it('only treats a used-up limit as a rate limit', () => {
+    const at = (status: number, h: Record<string, string>) => rateLimitReset(new Response('', { status, headers: h }));
+    expect(at(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '100' })).toBe(100_000);
+    expect(at(403, { 'x-ratelimit-remaining': '12' })).toBe(0);
+    expect(at(404, { 'x-ratelimit-remaining': '0' })).toBe(0);
+    expect(at(429, {})).toBeGreaterThan(Date.now());
   });
 });
 
