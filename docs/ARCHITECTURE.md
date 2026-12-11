@@ -19,6 +19,7 @@ src/save/              Save decoding: binary reader, structure, component reader
 src/data/              GameData types + loader for public/data
 src/engine/            Pure logic, no DOM: modifiers, rates per skill, forecast, mastery planning, goals, bank analysis
 src/ui/                Preact app: shell, router, pages, components, styles
+desktop/               Electron wrapper (own package.json, plain CommonJS, no build step); see "Desktop app"
 test/                  vitest; real-save fixtures in saves/ (git-ignored) — tests must skip when absent
 ```
 
@@ -28,6 +29,22 @@ save string / .sav ──decode──> bytes ──parseSaveStructure──> Sav
 public/data/game-data.json ──loadGameData──> GameData
 (GameData, PlayerState) ──engine──> view models (rates, forecasts, goals, bank facts) ──> UI
 ```
+
+## Desktop app
+`desktop/` is a separate package so the web `npm ci` and the Pages deploy never install Electron.
+- `main.cjs` serves the web build (`desktop/web`, a copy of `dist`) over a privileged `app://toolbox/` protocol
+  (stable origin for fetch and IndexedDB, path-traversal guarded in `src/protocol.cjs`). Window: context isolation,
+  sandbox, no node integration; external links open in the system browser; single instance.
+- `src/saves.cjs` finds every `saves` folder below the game root (4 levels), watches them (fs.watch + 1 s poll,
+  300 ms debounce, one read retry) and emits `{ name, path, mtimeMs, bytes }` when (path, mtime, size) changes.
+- `src/update.cjs` checks GitHub Releases (10 s after start, then every 6 h). The portable exe downloads the new
+  `-portable.exe` next to itself as `<exe>.new`; "Restart to update" renames `<exe>` to `<exe>.old`, the new file into
+  place, relaunches and quits (`.old` is deleted on the next start). Not portable (dev): reports availability only.
+- `preload.cjs` exposes `window.melvorDesktop`; `src/ui/state/desktop.ts` types it, `app.tsx` imports each save with
+  `importSave(bytes, 'watch')` and exposes `app.desktop` (null in the browser).
+- Tests: `test/desktop-*.test.ts` load the `.cjs` modules. Run `electron . --smoke` in `desktop/` for an end-to-end
+  check against the real save folder (temporary user-data dir).
+- Release: `.github/workflows/desktop.yml` on a `v*` tag builds the exe and attaches it to the release.
 
 ## Contracts
 - `src/model/player.ts` — `PlayerState`: normalized player snapshot. Built only by `src/save/player.ts`.

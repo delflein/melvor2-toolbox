@@ -1,17 +1,95 @@
 import { useState } from 'preact/hooks';
 import { useApp, type ImportResult } from '../state/app.tsx';
-import { JUNCTION_COMMAND, JUNCTION_PICK_HINT, SAVE_FOLDER_HINT } from '../state/watch.ts';
+import type { DesktopState } from '../state/desktop.ts';
 import { timeAgo, useNow } from '../state/time.ts';
+import { REPO_URL } from '../../legal.ts';
+
+function updateLine(u: DesktopState['update']): string {
+  if (!u) return 'Update status unknown.';
+  switch (u.state) {
+    case 'checking':
+      return 'Checking for updates...';
+    case 'up-to-date':
+      return 'You have the latest version.';
+    case 'available':
+      return `Version ${u.latest ?? ''} is available.`;
+    case 'downloading':
+      return `Downloading ${u.latest ?? 'update'}: ${Math.round((u.progress ?? 0) * 100)}%`;
+    case 'ready':
+      return `Version ${u.latest ?? ''} is downloaded.`;
+    case 'error':
+      return `Update check failed: ${u.error ?? 'unknown error'}`;
+    default:
+      return 'Updates are checked on start and every 6 hours.';
+  }
+}
+
+function DesktopCard(props: { desktop: DesktopState; now: number }) {
+  const { desktop: d, now } = props;
+  const w = d.watch;
+  const u = d.update;
+  return (
+    <div class="card">
+      <h2>Save folder (desktop app)</h2>
+      <p>
+        Watching <code>{w?.root ?? '...'}</code> for the newest <code>save_*.sav</code>; every new save is imported
+        automatically.
+      </p>
+      {w && w.folders.length > 0 && (
+        <ul class="muted">
+          {w.folders.map((f) => (
+            <li key={f}>
+              <code>{f}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+      {w?.lastFile && w.lastMtime && (
+        <p>
+          Last save: <code>{w.lastFile}</code>, written {timeAgo(w.lastMtime, now)}
+        </p>
+      )}
+      {w?.error && <p class="notice error">{w.error}</p>}
+      <p>
+        <button class="btn" onClick={() => void d.chooseFolder()}>
+          Choose folder...
+        </button>{' '}
+        <button class="btn" onClick={() => void d.resetFolder()}>
+          Use default
+        </button>
+      </p>
+      <p class="muted">
+        Version {d.version || '?'}. {updateLine(u)}
+        {u?.state === 'available' && u.url && (
+          <>
+            {' '}
+            <a href={u.url} target="_blank" rel="noopener noreferrer">
+              Open the release page
+            </a>
+          </>
+        )}
+      </p>
+      <p>
+        <button class="btn" disabled={u?.state === 'checking' || u?.state === 'downloading'} onClick={() => void d.checkForUpdates()}>
+          Check for updates
+        </button>{' '}
+        {u?.state === 'ready' && (
+          <button class="btn primary" onClick={() => void d.installUpdate()}>
+            Restart to update
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
 
 export function ImportPage() {
   const app = useApp();
-  const { watch } = app;
   const now = useNow(5000);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [drag, setDrag] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
 
   const report = (r: ImportResult) => {
     setBusy(false);
@@ -24,21 +102,6 @@ export function ImportPage() {
     setMsg(null);
     report(await p);
   };
-
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(text);
-      setTimeout(() => setCopied(null), 1500);
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
-  const copyButton = (text: string) => (
-    <button class="btn small" onClick={() => copy(text)}>
-      {copied === text ? 'Copied' : 'Copy'}
-    </button>
-  );
 
   return (
     <section class="import">
@@ -93,59 +156,22 @@ export function ImportPage() {
         </label>
       </div>
 
-      <div class="card">
-        <h2>Watch save folder</h2>
-        {!watch.supported ? (
-          <p class="muted">Needs Chrome or Edge. In this browser use drag &amp; drop above.</p>
-        ) : (
-          <>
-            <p>
-              Pick the game's save folder; the newest <code>save_*.sav</code> is re-imported whenever it changes (checked
-              every 5 s while this tab is open).
-            </p>
-            <p>
-              The saves live in <code>{SAVE_FOLDER_HINT}</code>, but Chrome refuses any folder under AppData ("contains
-              system files"). One-time setup: run this in PowerShell to create a folder link in your user folder (no admin
-              needed; it only points at the game's folder and can be deleted any time):
-            </p>
-            <p class="path">
-              <code>{JUNCTION_COMMAND}</code>
-              {copyButton(JUNCTION_COMMAND)}
-            </p>
-            <p class="path">
-              Then choose <code>{JUNCTION_PICK_HINT}</code>
-              {copyButton(JUNCTION_PICK_HINT)}
-            </p>
-            {watch.status === 'off' && (
-              <button class="btn primary" onClick={() => app.actions.startWatch()}>
-                Choose folder
-              </button>
-            )}
-            {watch.status === 'needs-permission' && (
-              <p>
-                Folder <b>{watch.folderName}</b> remembered.{' '}
-                <button class="btn primary" onClick={() => app.actions.resumeWatch()}>
-                  Resume watching
-                </button>{' '}
-                <button class="btn" onClick={() => app.actions.stopWatch()}>
-                  Forget
-                </button>
-              </p>
-            )}
-            {watch.status === 'watching' && (
-              <p>
-                Watching <b>{watch.folderName}</b>
-                {watch.lastFile && <> — last import: {watch.lastFile}</>}
-                {watch.lastCheck && <> (checked {timeAgo(watch.lastCheck, now)})</>}{' '}
-                <button class="btn" onClick={() => app.actions.stopWatch()}>
-                  Stop
-                </button>
-              </p>
-            )}
-            {watch.error && <p class="notice error">{watch.error}</p>}
-          </>
-        )}
-      </div>
+      {app.desktop ? (
+        <DesktopCard desktop={app.desktop} now={now} />
+      ) : (
+        <div class="card">
+          <h2>Automatic imports</h2>
+          <p>
+            Want automatic imports? The desktop app reads your save folder every second and re-imports on its own:{' '}
+            <a href={`${REPO_URL}/releases/latest`} target="_blank" rel="noopener noreferrer">
+              Download for Windows
+            </a>
+          </p>
+          <p class="muted">
+            It is a portable .exe and unsigned, so Windows SmartScreen asks once ("More info" then "Run anyway").
+          </p>
+        </div>
+      )}
     </section>
   );
 }

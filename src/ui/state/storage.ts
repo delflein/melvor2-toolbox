@@ -8,7 +8,6 @@
  *   "hidx:<id>"       number[] — snapshot timestamps, oldest first, max HISTORY_LIMIT
  *   "snap:<id>:<ts>"  PlayerState — one snapshot per key (a new save rewrites only one snapshot)
  *   "history:<id>"    legacy PlayerState[] (migrated to hidx/snap on first load, then deleted)
- *   "watchDir"        FileSystemDirectoryHandle (save-folder watch)
  */
 import { createStore, get, set, del, type UseStore } from 'idb-keyval';
 import type { PlayerState } from '../../model/player.ts';
@@ -86,8 +85,5 @@ export async function deleteProfileData(id: string): Promise<void> {
   ]);
 }
 
-export async function loadWatchHandle(): Promise<FileSystemDirectoryHandle | null> {
-  return (await get<FileSystemDirectoryHandle>('watchDir', db())) ?? null;
-}
-export const saveWatchHandle = (h: FileSystemDirectoryHandle | null) =>
-  h ? set('watchDir', h, db()) : del('watchDir', db());
+/** Earlier versions stored a browser folder handle here; the browser folder watch is gone. */
+export const dropLegacyWatchHandle = () => del('watchDir', db());

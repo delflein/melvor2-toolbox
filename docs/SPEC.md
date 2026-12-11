@@ -17,10 +17,13 @@ Status: screens designed through user interviews (2026-12-10). Tools and Combat 
 
 ### Save import
 - Paste the in-game save string ("Copy save string to clipboard": Base64 of the `.sav`).
-- **Watch save folder** (Chrome/Edge File System Access API): grant once, auto-refresh as the game saves every ~10s. Feasibility for `%APPDATA%` must be tested.
+- **Desktop app** (Electron, Windows portable exe): watches the game's save folder itself (fs.watch plus a 1 s mtime
+  poll) and re-imports automatically as a background import (replaces the newest snapshot within 1 h, no navigation).
+  The folder can be changed or reset on the import page. The browser has no folder watch (Chrome blocks `%APPDATA%`);
+  its import page links to the desktop app instead.
 - Save history kept in the browser (needed for "progress since previous import").
 - **Note:** the save string can only be copied at character select, where no action is running, so it carries no
-  current action. The dashboard's current-action forecast needs the live `.sav` (folder watch or drag & drop).
+  current action. The dashboard's current-action forecast needs the live `.sav` (desktop app or drag & drop).
   Drag & drop of the `.sav` file is therefore kept as a fallback import.
 
 ### Friends
@@ -64,6 +67,7 @@ Mechanics: per-skill pool of guild points from tasks ("Complete N crafts" of a c
 - Sort by: fastest to finish · points per hour · closest to done. Bank-only toggle (may yield no feasible tasks — then still show the most effective ones if resources were available).
 - Each task names its best craft; the craft detail lists **every task that craft advances**.
 - Non-craft tasks ("Unlock Andy") in a separate section, no ETA.
+- **One craft, several tasks**: every matching task progresses at once, so crafts that advance several open tasks are listed with the tasks they finish together (best stopping point by points per hour), the time, and how much less time that takes than doing the same tasks one by one with their own best crafts. Each task row notes how many other chains its craft also advances.
 
 ### Improve tab
 - **Bonus breakdown**: where speed/XP/doubling/preservation come from (tools, gear, mastery, astrology, pets, shop…).

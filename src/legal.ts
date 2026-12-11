@@ -14,3 +14,5 @@ export const OPERATOR = {
 export const operatorComplete = (): boolean => !!OPERATOR.name && !!OPERATOR.email;
 
 export const REPO_URL = 'https://github.com/delflein/melvor2-toolbox';
+/** Public address of the website; the desktop app builds shareable links on it. */
+export const SITE_URL = 'https://delflein.github.io/melvor2-toolbox/';

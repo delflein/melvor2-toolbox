@@ -50,6 +50,19 @@ export function Layout(props: { route: Route; children: ComponentChildren }) {
             <span class="age">no save loaded</span>
           )}
         </div>
+        {app.desktop?.update?.state === 'ready' && (
+          <a
+            class="update-link"
+            href="#"
+            title={`Version ${app.desktop.update.latest ?? ''} is downloaded`}
+            onClick={(e) => {
+              e.preventDefault();
+              void app.desktop?.installUpdate();
+            }}
+          >
+            Update ready: restart
+          </a>
+        )}
         <a class="btn primary" href={hrefFor.import()}>
           Import
         </a>

@@ -4,6 +4,8 @@ import { encodeSummary, summarize } from '../../engine/summary.ts';
 import { rateContextFor } from '../state/engine.ts';
 import { hrefFor } from '../state/router.ts';
 import { loadHistory } from '../state/storage.ts';
+import { getDesktop } from '../state/desktop.ts';
+import { SITE_URL } from '../../legal.ts';
 import './friends/friends.css';
 
 export function ProfilesPage() {
@@ -18,7 +20,8 @@ export function ProfilesPage() {
       const player = id === app.currentProfileId ? app.player : (await loadHistory(id)).at(-1) ?? null;
       if (!app.data || !player) throw new Error('This profile has no saved snapshot yet.');
       const payload = await encodeSummary(summarize(app.data, player, rateContextFor(app.data, player)));
-      const url = location.origin + location.pathname + hrefFor.snapshot(payload);
+      const base = getDesktop() ? SITE_URL : location.origin + location.pathname;
+      const url = base + hrefFor.snapshot(payload);
       let note = 'Copy this link:';
       try {
         await navigator.clipboard.writeText(url);

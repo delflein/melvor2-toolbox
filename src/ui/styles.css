@@ -36,6 +36,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 .who { margin-left: auto; display: flex; gap: 12px; align-items: baseline; min-width: 0; }
 .who .char { font-weight: 600; color: var(--text); }
 .age { color: var(--muted); font-size: 13px; }
+.update-link { color: var(--ok); font-size: 13px; white-space: nowrap; }
 .burger { display: none; background: none; border: 0; color: var(--text); font-size: 22px; cursor: pointer; padding: 0; }
 
 .sidebar { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 8px 0; display: flex; flex-direction: column; }

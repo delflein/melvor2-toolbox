@@ -54,7 +54,7 @@ export function fakeApp(fx: Fixtures, over: Partial<AppState> = {}): AppState {
     history: player ? [player] : [],
     profiles: [],
     currentProfileId: null,
-    watch: { supported: false, status: 'off', folderName: null, lastFile: null, lastCheck: null, error: null },
+    desktop: null,
     actions: {
       importSave: async () => ({ ok: true }),
       importFile: async () => ({ ok: true }),
@@ -62,9 +62,6 @@ export function fakeApp(fx: Fixtures, over: Partial<AppState> = {}): AppState {
       renameProfile: noop,
       deleteProfile: noop,
       createProfile: async () => 'p',
-      startWatch: noop,
-      resumeWatch: noop,
-      stopWatch: noop,
     },
     ...over,
   };

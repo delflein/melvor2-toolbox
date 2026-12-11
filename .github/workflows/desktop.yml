@@ -1,0 +1,57 @@
+name: Desktop release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  portable:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Set version from tag
+        if: env.TAG != ''
+        working-directory: desktop
+        shell: bash
+        run: npm version --no-git-tag-version --allow-same-version "${TAG#v}"
+      - name: Copy web build
+        run: node desktop/copy-web.cjs
+      - name: Build portable exe
+        working-directory: desktop
+        run: npx electron-builder --win portable --publish never
+      - name: Upload to the release
+        if: env.TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" desktop/dist/*-portable.exe --clobber
+          else
+            gh release create "$TAG" desktop/dist/*-portable.exe --title "$TAG" --generate-notes "${flags[@]}"
+          fi
+      - name: Keep the exe as a build artifact (manual runs)
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-exe
+          path: desktop/dist/*-portable.exe

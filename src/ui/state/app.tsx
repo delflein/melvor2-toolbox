@@ -7,7 +7,7 @@
  *   app.previous   PlayerState | null   (snapshot before the latest, for "progress since previous import")
  *   app.history    PlayerState[]        (oldest first, max 30; watch imports replace the newest within 1h)
  *   app.profiles / app.currentProfileId
- *   app.watch      folder-watch state
+ *   app.desktop    desktop-app bridge state (save-folder watch, updates); null in the browser
  *   app.actions    importSave, importFile, switchProfile, renameProfile, deleteProfile, ...
  */
 import { createContext } from 'preact';
@@ -21,21 +21,11 @@ import { saveInputToCompressed } from '../../save/decode.ts';
 import { brotliDecode } from './brotli.ts';
 import * as store from './storage.ts';
 import type { ProfileMeta } from './storage.ts';
-import * as fw from './watch.ts';
+import { getDesktop, type DesktopState, type DesktopUpdateStatus, type DesktopWatchStatus } from './desktop.ts';
 import { applyPlan, planSnapshot } from './history.ts';
 import { createQueue, type TaskQueue } from './queue.ts';
 
 export type { ProfileMeta };
-
-export interface WatchState {
-  supported: boolean;
-  /** off: nothing configured; needs-permission: handle stored, user must click to resume; watching: polling. */
-  status: 'off' | 'needs-permission' | 'watching';
-  folderName: string | null;
-  lastFile: string | null;
-  lastCheck: number | null;
-  error: string | null;
-}
 
 export interface ImportResult {
   ok: boolean;
@@ -53,11 +43,6 @@ export interface AppActions {
   renameProfile(id: string, name: string): Promise<void>;
   deleteProfile(id: string): Promise<void>;
   createProfile(name: string): Promise<string>;
-  /** Pick a folder and start polling (user gesture). */
-  startWatch(): Promise<void>;
-  /** Re-grant permission for the stored folder (user gesture). */
-  resumeWatch(): Promise<void>;
-  stopWatch(): Promise<void>;
 }
 
 export interface AppState {
@@ -69,7 +54,7 @@ export interface AppState {
   history: PlayerState[];
   profiles: ProfileMeta[];
   currentProfileId: string | null;
-  watch: WatchState;
+  desktop: DesktopState | null;
   actions: AppActions;
 }
 
@@ -94,14 +79,9 @@ export function AppProvider(props: { children: ComponentChildren }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [history, setHistory] = useState<PlayerState[]>([]);
   const [player, setPlayer] = useState<PlayerState | null>(null);
-  const [watch, setWatch] = useState<WatchState>({
-    supported: fw.supportsFolderWatch(),
-    status: 'off',
-    folderName: null,
-    lastFile: null,
-    lastCheck: null,
-    error: null,
-  });
+  const bridge = useMemo(getDesktop, []);
+  const [desktopWatch, setDesktopWatch] = useState<DesktopWatchStatus | null>(null);
+  const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdateStatus | null>(null);
 
   // Refs mirror state for callbacks that outlive renders (poll timer).
   const profilesRef = useRef(profiles);
@@ -109,10 +89,6 @@ export function AppProvider(props: { children: ComponentChildren }) {
   const currentRef = useRef(currentId);
   currentRef.current = currentId;
   const historyRef = useRef<PlayerState[]>([]);
-  const dirRef = useRef<FileSystemDirectoryHandle | null>(null);
-  const seenRef = useRef<string>('');
-  const timerRef = useRef<number | null>(null);
-  const pollingRef = useRef(false);
   const selSeq = useRef(0);
   /** All imports and profile mutations run through this queue (no overlapping read-modify-write). */
   const queue = useRef<TaskQueue>(createQueue()).current;
@@ -171,12 +147,7 @@ export function AppProvider(props: { children: ComponentChildren }) {
           profilesRef.current = list;
           const id = cur && list.some((p) => p.id === cur) ? cur : (list[0]?.id ?? null);
           await selectProfile(id);
-          const h = await store.loadWatchHandle();
-          if (h && !dead) {
-            dirRef.current = h;
-            const granted = (await fw.permissionState(h).catch(() => 'denied')) === 'granted';
-            setWatch((w) => ({ ...w, folderName: h.name, status: granted ? 'watching' : 'needs-permission' }));
-          }
+          await store.dropLegacyWatchHandle();
         } catch (e) {
           console.error('storage init failed', e);
         } finally {
@@ -235,40 +206,45 @@ export function AppProvider(props: { children: ComponentChildren }) {
     [queue, selectProfile, setHist],
   );
 
-  const pollOnce = useCallback(async () => {
-    const dir = dirRef.current;
-    if (!dir || pollingRef.current || queue.pending > 0) return;
-    pollingRef.current = true;
-    try {
-      const newest = await fw.newestSave(dir);
-      setWatch((w) => ({ ...w, lastCheck: Date.now(), error: null }));
-      if (!newest) {
-        setWatch((w) => ({ ...w, error: 'No save_*.sav files in this folder. Is it the "saves" folder?' }));
-        return;
-      }
-      const key = `${newest.name}:${newest.lastModified}:${newest.file.size}`;
-      if (key === seenRef.current) return;
-      seenRef.current = key;
-      const bytes = new Uint8Array(await newest.file.arrayBuffer());
-      const res = await importSave(bytes, 'watch');
-      setWatch((w) => ({ ...w, lastFile: newest.name, error: res.ok ? null : (res.error ?? 'Import failed') }));
-    } catch (e) {
-      setWatch((w) => ({ ...w, error: fw.describeFolderError(e) }));
-    } finally {
-      pollingRef.current = false;
-    }
-  }, [importSave, queue]);
-
-  // Polling loop while watching.
+  // Desktop app: the main process watches the save folder; every new save is a background import.
   useEffect(() => {
-    if (watch.status !== 'watching') return;
-    void pollOnce();
-    timerRef.current = window.setInterval(() => void pollOnce(), fw.POLL_MS);
-    return () => {
-      if (timerRef.current !== null) clearInterval(timerRef.current);
-      timerRef.current = null;
+    if (!bridge) return;
+    let dead = false;
+    const take = (save: { bytes: Uint8Array } | null) => {
+      if (!save || dead) return;
+      void importSave(save.bytes, 'watch').then((r) => {
+        if (!r.ok && !dead) setDesktopWatch((w) => (w ? { ...w, error: r.error } : w));
+      });
     };
-  }, [watch.status, pollOnce]);
+    const offs = [
+      bridge.onSave(take),
+      bridge.onWatchStatus((s) => !dead && setDesktopWatch(s)),
+      bridge.onUpdateStatus((s) => !dead && setDesktopUpdate(s)),
+    ];
+    void bridge.getLatestSave().then(take, () => {});
+    void bridge.getWatchStatus().then((s) => !dead && setDesktopWatch(s), () => {});
+    void bridge.getUpdateStatus().then((s) => !dead && setDesktopUpdate(s), () => {});
+    return () => {
+      dead = true;
+      offs.forEach((off) => off());
+    };
+  }, [bridge, importSave]);
+
+  const desktop = useMemo<DesktopState | null>(
+    () =>
+      bridge
+        ? {
+            version: bridge.version,
+            watch: desktopWatch,
+            update: desktopUpdate,
+            chooseFolder: async () => void setDesktopWatch(await bridge.chooseFolder()),
+            resetFolder: async () => void setDesktopWatch(await bridge.resetFolder()),
+            checkForUpdates: async () => void setDesktopUpdate(await bridge.checkForUpdates()),
+            installUpdate: async () => void (await bridge.installUpdate()),
+          }
+        : null,
+    [bridge, desktopWatch, desktopUpdate],
+  );
 
   const actions = useMemo<AppActions>(
     () => ({
@@ -302,35 +278,6 @@ export function AppProvider(props: { children: ComponentChildren }) {
           await selectProfile(p.id);
           return p.id;
         }),
-      startWatch: async () => {
-        try {
-          const h = await fw.pickFolder();
-          dirRef.current = h;
-          seenRef.current = '';
-          await store.saveWatchHandle(h);
-          setWatch((w) => ({ ...w, folderName: h.name, status: 'watching', error: null }));
-        } catch (e) {
-          const msg = fw.describeFolderError(e);
-          if (msg) setWatch((w) => ({ ...w, error: msg }));
-        }
-      },
-      resumeWatch: async () => {
-        const h = dirRef.current;
-        if (!h) return;
-        try {
-          if (await fw.requestPermission(h)) {
-            seenRef.current = '';
-            setWatch((w) => ({ ...w, status: 'watching', error: null }));
-          } else setWatch((w) => ({ ...w, error: 'Permission was not granted.' }));
-        } catch (e) {
-          setWatch((w) => ({ ...w, error: fw.describeFolderError(e) }));
-        }
-      },
-      stopWatch: async () => {
-        dirRef.current = null;
-        await store.saveWatchHandle(null);
-        setWatch((w) => ({ ...w, status: 'off', folderName: null, lastFile: null, error: null }));
-      },
     }),
     [importSave, selectProfile, queue],
   );
@@ -344,7 +291,7 @@ export function AppProvider(props: { children: ComponentChildren }) {
     history,
     profiles,
     currentProfileId: currentId,
-    watch,
+    desktop,
     actions,
   };
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;

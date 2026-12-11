@@ -1,6 +1,8 @@
 saves/
 node_modules/
 dist/
+desktop/web/
+desktop/dist/
 .research/
 gamedata/raw/
 

@@ -1,0 +1,26 @@
+{
+  "name": "melvor2-toolbox-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Melvor 2 Toolbox desktop app",
+  "author": "delflein",
+  "license": "UNLICENSED",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node node_modules/electron/install.js && electron .",
+    "dist": "electron-builder --win portable --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.delflein.melvor2toolbox",
+    "productName": "Melvor 2 Toolbox",
+    "directories": { "output": "dist" },
+    "files": ["main.cjs", "preload.cjs", "src/**/*", "web/**/*", "package.json"],
+    "win": { "target": "portable" },
+    "portable": { "artifactName": "Melvor2-Toolbox-${version}-portable.exe" },
+    "npmRebuild": false
+  }
+}

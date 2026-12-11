@@ -130,8 +130,8 @@ function PrivacyDe() {
       </p>
       <h2>3. Hosting durch GitHub Pages</h2>
       <p>
-        Diese Website wird über GitHub Pages bereitgestellt, einen Dienst der GitHub Inc., 88 Colin P. Kelly Jr.
-        Street, San Francisco, CA 94107, USA. Beim Aufruf der Seite verarbeitet GitHub technisch notwendige Daten,
+        Die Website wird über GitHub Pages bereitgestellt, einen Dienst der GitHub Inc., 88 Colin P. Kelly Jr.
+        Street, San Francisco, CA 94107, USA. (Die Desktop-App lädt die Toolbox aus ihren eigenen Dateien.) Beim Aufruf der Seite verarbeitet GitHub technisch notwendige Daten,
         insbesondere deine IP-Adresse, Datum und Uhrzeit des Abrufs, die aufgerufene Datei sowie Browser- und
         Betriebssysteminformationen (Server-Logfiles), um die Seite auszuliefern und die Sicherheit des Dienstes zu
         gewährleisten. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; mein berechtigtes Interesse liegt in der
@@ -151,16 +151,20 @@ function PrivacyDe() {
           kannst sie jederzeit über „Profiles“ oder durch Löschen der Website-Daten in deinem Browser entfernen.
         </li>
         <li>
-          <b>Ordner beobachten:</b> Wenn du diese Funktion nutzt, liest der Browser nach deiner ausdrücklichen Freigabe
-          den gewählten Spielstand-Ordner lokal aus. Es wird nichts hochgeladen.
-        </li>
-        <li>
           <b>Snapshot-Links:</b> Ein geteilter Link enthält eine Zusammenfassung deines Fortschritts (Charaktername,
           Level, Mastery-Punkte u. Ä.) im Teil hinter dem „#“. Dieser Teil wird beim Öffnen nicht an den Server
           gesendet; sichtbar ist er für alle, denen du den Link gibst.
         </li>
       </ul>
       <p>Rechtsgrundlage für diese lokale Verarbeitung ist Art. 6 Abs. 1 lit. b bzw. f DSGVO (Bereitstellung der von dir genutzten Funktionen).</p>
+      <h2>4a. Desktop-App</h2>
+      <p>
+        Die optionale Desktop-App liest die Spielstand-Dateien des Spiels ausschließlich lokal auf deinem Rechner und
+        speichert ihre Daten nur lokal. Sie fragt 10 Sekunden nach dem Start und danach alle 6 Stunden bei{' '}
+        <code>api.github.com</code> nach einer neuen Version und lädt Updates von GitHub herunter. Dabei sieht GitHub
+        deine IP-Adresse; es gilt die oben genannte Datenschutzerklärung von GitHub (EU-US Data Privacy Framework).
+        Darüber hinaus wird nichts an Dritte oder an mich gesendet.
+      </p>
       <h2>5. Deine Rechte</h2>
       <p>
         Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der
@@ -187,8 +191,8 @@ function PrivacyEn() {
       </p>
       <h2>3. Hosting by GitHub Pages</h2>
       <p>
-        This website is served via GitHub Pages, a service of GitHub Inc., 88 Colin P. Kelly Jr. Street, San Francisco,
-        CA 94107, USA. When you open the site, GitHub processes technically necessary data, in particular your IP
+        The website is served via GitHub Pages, a service of GitHub Inc., 88 Colin P. Kelly Jr. Street, San Francisco,
+        CA 94107, USA. (The desktop app loads the toolbox from its own files.) When you open the site, GitHub processes technically necessary data, in particular your IP
         address, date and time of the request, the requested file and browser/operating-system information (server log
         files), in order to deliver the site and keep the service secure. The legal basis is Art. 6(1)(f) GDPR; my
         legitimate interest is the secure and reliable provision of this website. I have no access to these log files
@@ -208,16 +212,20 @@ function PrivacyEn() {
           this site's data in your browser.
         </li>
         <li>
-          <b>Watch folder:</b> If you use this feature, the browser reads the chosen save folder locally after your
-          explicit permission. Nothing is uploaded.
-        </li>
-        <li>
           <b>Snapshot links:</b> A shared link contains a summary of your progress (character name, levels, mastery
           points etc.) in the part after the “#”. Browsers do not send this part to the server when the link is opened;
           it is visible to anyone you share the link with.
         </li>
       </ul>
       <p>The legal basis for this local processing is Art. 6(1)(b) or (f) GDPR (providing the features you use).</p>
+      <h2>4a. Desktop app</h2>
+      <p>
+        The optional desktop app reads the game's save files only locally on your computer and stores its data only
+        locally. It checks <code>api.github.com</code> for a new version 10 seconds after start and every 6 hours
+        afterwards, and downloads updates from GitHub. GitHub therefore sees your IP address; GitHub's privacy
+        statement and the EU-US Data Privacy Framework wording above apply. Nothing else is sent to third parties or
+        to me.
+      </p>
       <h2>5. Your rights</h2>
       <p>
         You have the right of access (Art. 15 GDPR), rectification (Art. 16), erasure (Art. 17), restriction of

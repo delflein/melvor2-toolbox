@@ -124,7 +124,7 @@ export function fmtDuration(ms: number): string {
   return `${d} d ${h - d * 24} h`;
 }
 
-const NO_ACTION_REASON = 'Save string has no running action — import the .sav or watch the folder';
+const NO_ACTION_REASON = 'Save string has no running action — import the .sav (drag & drop, or the desktop app)';
 
 function findRow(rows: ActionRate[], a: ActiveActionState): ActionRate | undefined {
   const keys = [a.recipe, a.path, a.location].filter((k): k is string => typeof k === 'string' && k !== '');

@@ -1,10 +1,10 @@
 # Melvor 2 Toolbox
 
-A planning companion for **Melvor Idle 2**, running entirely in the browser. Build it yourself (see Development) or
+A planning companion for **Melvor Idle 2**, running in the browser or as a desktop app. Build it yourself (see Development) or
 host it on your own GitHub Pages.
 
-Import your save (paste the save string from character select, drop the `.sav`, or watch the save folder in
-Chrome/Edge) and get:
+Import your save (paste the save string from character select, or drop the `.sav`; the desktop
+app imports it for you) and get:
 
 - **Dashboard**: current-action forecast (when inputs run out, expected XP and level-ups), skill grid with mastery
   progress, up to 3 suggested goals, progress since your previous import.
@@ -17,6 +17,18 @@ Chrome/Edge) and get:
 - **Friends**: multiple profiles, share a snapshot link, compare side by side.
 
 Your save never leaves your browser: there is no backend; data is stored in IndexedDB.
+
+## Desktop app
+
+A Windows desktop app wraps the full toolbox in a window. It reads the game's save folder
+(`%APPDATA%\Games By Malcs\Melvor Idle 2`) itself, checks it every second, re-imports whenever the game saves, and
+works offline. It is a portable `.exe` (no installer) and unsigned, so Windows SmartScreen asks once ("More info",
+then "Run anyway"). It updates itself from new releases.
+
+Download the latest build from the [Releases page](https://github.com/delflein/melvor2-toolbox/releases/latest).
+To build it yourself: `npm ci`, `npm --prefix desktop ci`, then `npm run desktop:dev` (run) or
+`npm run desktop:dist` (portable exe in `desktop/dist/`). Pushing a `v*` tag builds and publishes it through
+GitHub Actions.
 
 ## Development
 
