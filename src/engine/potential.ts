@@ -25,6 +25,10 @@
  *                    obstacle's runtime object; skill-wide stat queries never include that object, so their contribution is
  *                    always 0. The game data has no obstacle modifiers, so there is no "obstacle built" bonus to list.
  * Set bonuses, equipment, bonfire, bait, farming and hunting sources are not part of the missing list.
+ *   - distraction / heist (Thieving only): thieving distractions not active yet (kind 'shop' when bought in the shop, else 'distraction')
+ *                    and heist bonuses not active yet (kind 'heist'). They are bound to one location / heist, so they only contribute in
+ *                    a query context of that target (see `missingForStats`, used by the Thieving loot view); `MissingEntry.ready` marks
+ *                    sources whose requirements are already met.
  *
  * Requirement text per item: craft recipe requirements (e.g. "Smithing level 70") -> shop (first unmet requirement, else the
  * price) -> thieving drop -> combat drop -> item upgrade -> "Not obtainable yet".
@@ -36,11 +40,11 @@
  * are not considered; conditional values are evaluated against the current player.
  */
 import type { Item, Requirement, ShopPurchase } from '../data/types.ts';
-import { ModifierEngine, getStatDef, pointsForRank, type ModifierSource, type StatRef } from './modifiers.ts';
+import { ModifierEngine, fillPlaceholders, getStatDef, pointsForRank, type ModifierSource, type StatRef } from './modifiers.ts';
 import { itemName, requirementStatus, skillName, type RateContext } from './rates/common.ts';
 import { baseRates, strictRequirements } from './upgrades.ts';
 
-export type MissingKind = 'mastery-rank' | 'toolbelt' | 'potion' | 'shop' | 'pet' | 'astrology' | 'agility';
+export type MissingKind = 'mastery-rank' | 'toolbelt' | 'potion' | 'shop' | 'pet' | 'astrology' | 'agility' | 'distraction' | 'heist';
 
 export interface MissingEntry {
   /** Source id as the modifier engine would use it ("shop:<id>", "toolbelt:<item>", ...). */
@@ -54,6 +58,14 @@ export interface MissingEntry {
   requirement: string;
   /** Toolbelt / potion slot the item would go into. */
   slot?: { id: string; name: string };
+  /**
+   * True when the requirement is already met and only the source itself is missing: an item in the bank or craftable / buyable now,
+   * a shop purchase whose requirements are met (the price is not checked). Mastery ranks, pets, astrology nodes and bonuses behind a
+   * level are never ready.
+   */
+  ready?: boolean;
+  /** Label of the stat this entry was computed for (set by `missingForStats`). */
+  stat?: string;
 }
 
 /** One toolbelt / potion slot: its best missing item and every item that fits (best first). */
@@ -74,6 +86,8 @@ export interface StatPotential {
   total: number;
   /** total if every missing source were added (per slot: best item replaces the equipped one). >= total in benefit terms. */
   maxPossible: number;
+  /** Same as maxPossible, but only with the sources that are `ready` (requirements already met). */
+  maxNow: number;
   /** Non-slot missing sources, grouped by kind order (mastery, shop, pet, astrology), largest benefit first. */
   missing: MissingEntry[];
   slots: MissingSlotGroup[];
@@ -176,6 +190,17 @@ export function acquireText(rc: RateContext, item: string): string {
   return 'Not obtainable yet';
 }
 
+/** The item is in the bank, or can be crafted / bought right now (requirements met; the price is not checked). */
+function itemReady(rc: RateContext, item: string): boolean {
+  if ((rc.player.bank.totals[item] ?? 0) > 0) return true;
+  const idx = acquireIndex(rc);
+  const c = idx.craft.get(item);
+  if (c) return reqLabels(rc, c.reqs, true).length === 0;
+  const p = idx.shop.get(item);
+  if (p) return reqLabels(rc, p.requirements, true).length === 0;
+  return false;
+}
+
 // ===================================================================================================== candidates
 interface Cand {
   id: string;
@@ -184,6 +209,8 @@ interface Cand {
   icon?: string;
   mini: ModifierEngine;
   requirement: () => string;
+  /** Requirement already met, only the source is missing (see MissingEntry.ready). */
+  ready: () => boolean;
   slot?: { id: string; name: string };
   item?: string;
 }
@@ -227,6 +254,7 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
       id: `mastery:${b.id}`, kind: 'mastery-rank', label: label + other,
       mini: mkMini(rc, { id: `mastery:${b.id}`, kind: 'mastery-rank', label, values: bonuses, multiplier: 1 }),
       requirement: () => (rank ? `${pointsForRank(g.totalPoints, rank.pointPercentRequired)} guild points${other}` : reqLabels(rc, b.requirements, true).join(', ')),
+      ready: () => false,
     });
   }
 
@@ -239,6 +267,7 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
       id: `pet:${pet.id}`, kind: 'pet', label: pet.name, icon: pet.icon,
       mini: mkMini(rc, { id: `pet:${pet.id}`, kind: 'pet', label: pet.name, values: pet.bonuses, multiplier: 1 }),
       requirement: () => (sk ? `Found while ${skillName(ix, sk).toLowerCase()}` : 'Not obtainable yet'),
+      ready: () => false,
     });
   }
 
@@ -254,6 +283,7 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
       id: `shop:${p.id}`, kind: 'shop', label: remaining > 1 ? `${p.name} (x${remaining})` : p.name, icon: p.icon,
       mini: mkMini(rc, { id: `shop:${p.id}`, kind: 'shop', label: p.name, values: bonuses, multiplier: remaining }),
       requirement: () => { const u = reqLabels(rc, p.requirements, true); return u.length ? u[0]! : costText(rc, p); },
+      ready: () => reqLabels(rc, p.requirements, true).length === 0,
     });
   }
 
@@ -277,6 +307,7 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
           if (labels.length) return labels.join(', ');
           return major ? `${(idx + 1) * c.minorNodesPerMajorNode} minor nodes in ${c.name}` : `${compact(c.minorNodeUnlockKnowledge[idx] ?? 0)} ${c.name} knowledge`;
         },
+        ready: () => false,
       });
     };
     c.minorNodes.forEach((nid, i) => add(nid, i, false));
@@ -288,7 +319,45 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
         id: `astrology:perMinor:${c.id}`, kind: 'astrology', label: `${c.name} (all minor nodes)`, icon: c.icon,
         mini: mkMini(rc, { id: `astrology:perMinor:${c.id}`, kind: 'astrology', label: c.name, values: per, multiplier: locked }),
         requirement: () => `${locked} more minor nodes in ${c.name}`,
+        ready: () => false,
       });
+    }
+  }
+
+  // ---- thieving distractions (per location) and heist bonuses (per heist): applied by the game once their requirements are met
+  if (skill === 'MelvorBase:Thieving') {
+    type Def = { id: string; name: string; bonuses?: import('../data/types.ts').ModifierValue[]; requirements?: Requirement[]; linkedShopPurchase?: string };
+    const distractions = new Map((data.recipes.thievingDistractions as unknown as Def[]).map((d) => [d.id, d]));
+    for (const loc of data.recipes.thievingLocations as unknown as { id: string; name: string; availableDistractions?: string[] }[]) {
+      for (const did of loc.availableDistractions ?? []) {
+        const d = distractions.get(did);
+        const id = `distraction:${loc.id}:${did}`;
+        if (!d?.bonuses?.length || active.has(id)) continue;
+        const purchase = d.linkedShopPurchase ? ix.purchases.get(d.linkedShopPurchase) : undefined;
+        const src: ModifierSource = { id, kind: 'distraction', label: d.name, values: fillPlaceholders(d.bonuses, { Category: loc.id }), multiplier: 1 };
+        flat.push({
+          id, kind: purchase ? 'shop' : 'distraction', label: `${d.name} (${loc.name})`, icon: purchase?.icon, mini: mkMini(rc, src),
+          requirement: () => {
+            if (purchase) { const u = reqLabels(rc, purchase.requirements, true); return u.length ? u[0]! : costText(rc, purchase); }
+            return reqLabels(rc, d.requirements, true).join(', ');
+          },
+          ready: () => !!purchase && reqLabels(rc, purchase.requirements, true).length === 0,
+        });
+      }
+    }
+    const heists = new Map((data.recipes.thievingHeistBonuses as unknown as Def[]).map((h) => [h.id, h]));
+    for (const r of data.recipes.thieving) {
+      for (const hid of (r.heistBonuses ?? []) as string[]) {
+        const h = heists.get(hid);
+        const id = `heist:${r.id}:${hid}`;
+        if (!h?.bonuses?.length || active.has(id)) continue;
+        const src: ModifierSource = { id, kind: 'heist', label: h.name, values: fillPlaceholders(h.bonuses, { Recipe: r.id }), multiplier: 1 };
+        flat.push({
+          id, kind: 'heist', label: `${h.name} (${r.name})`, mini: mkMini(rc, src),
+          requirement: () => reqLabels(rc, h.requirements, true).join(', '),
+          ready: () => false,
+        });
+      }
     }
   }
 
@@ -325,14 +394,90 @@ function buildCandidates(rc: RateContext, skill: string): Candidates {
         id: `toolbelt:${item.id}`, kind: t.kind, label: item.name, icon: item.icon, item: item.id,
         mini: mkMini(rc, { id: `toolbelt:${item.id}`, kind: t.kind, label: item.name, values: tb.bonuses, multiplier: 1 }),
         requirement: memo(() => acquireText(rc, item.id)),
+        ready: memo(() => itemReady(rc, item.id)),
       });
     }
   }
   return { flat, types: [...types.values()] };
 }
 
+
+/** Potential of one stat: what the missing sources would add to `total` in the query context `objects` (see the module comment). */
+function statPotential(cands: Candidates, stat: string, ref: StatRef | undefined, objects: Set<string> | undefined, total: number): StatPotential {
+  const pot: StatPotential = { stat, ...(ref ? { statRef: ref } : {}), total, maxPossible: total, maxNow: total, missing: [], slots: [] };
+  if (!ref || !objects) return pot;
+  const ctx = { objects };
+  const negative = getStatDef(ref)?.kind === 'Negative';
+  const benefit = (v: number) => (negative ? -v : v);
+  const valueOf = (c: { mini: ModifierEngine }) => c.mini.stat(ref, ctx).total;
+  const entry = (c: Cand, value: number): MissingEntry => ({
+    id: c.id, kind: c.kind, label: c.label, ...(c.icon ? { icon: c.icon } : {}), value, requirement: c.requirement(),
+    ...(c.slot ? { slot: c.slot } : {}), ready: c.ready(),
+  });
+
+  for (const c of cands.flat) {
+    const v = valueOf(c);
+    if (Math.abs(v) < EPS || benefit(v) <= 0) continue;
+    pot.missing.push(entry(c, v));
+  }
+  pot.missing.sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9) || benefit(b.value) - benefit(a.value));
+  let max = total + pot.missing.reduce((s, e) => s + e.value, 0);
+  let maxNow = total + pot.missing.filter((e) => e.ready).reduce((s, e) => s + e.value, 0);
+
+  for (const t of cands.types) {
+    const vals = t.cands
+      .map((c) => ({ c, v: valueOf(c) }))
+      .filter((x) => Math.abs(x.v) >= EPS && benefit(x.v) > 0)
+      .sort((a, b) => benefit(b.v) - benefit(a.v));
+    const eqVals = t.slots.map((s) => (s.equipped?.mini ? valueOf({ mini: s.equipped.mini }) : 0));
+    const eqSum = eqVals.reduce((s, v) => s + v, 0);
+    // best distinct items for the type's slots, equipped items compete too
+    const best = (list: number[]) => [...list, ...eqVals].filter((v) => benefit(v) > 0).sort((a, b) => benefit(b) - benefit(a)).slice(0, t.slots.length).reduce((s, v) => s + v, 0);
+    max += best(vals.map((x) => x.v)) - eqSum;
+    maxNow += best(vals.filter((x) => x.c.ready()).map((x) => x.v)) - eqSum;
+    if (!vals.length) continue;
+    t.slots.forEach((s, i) => {
+      const all = vals.map(({ c, v }) => entry({ ...c, slot: { id: s.id, name: s.name } }, v));
+      pot.slots.push({
+        slot: { id: s.id, name: s.name }, kind: t.kind,
+        ...(s.equipped ? { equipped: { item: s.equipped.item, name: s.equipped.name, icon: s.equipped.icon, value: eqVals[i]! } } : {}),
+        best: all[0]!, all,
+      });
+    });
+  }
+  pot.maxPossible = max;
+  pot.maxNow = maxNow;
+  return pot;
+}
+
+export interface StatSpec {
+  /** Key of the result (and `MissingEntry.stat`). */
+  label: string;
+  ref: StatRef;
+  /** Context objects the stat is queried with (e.g. a thieving target's context from `engine.ctx`). */
+  objects: Set<string>;
+  /** Current total of the stat in that context. */
+  total: number;
+}
+
+/** Missing bonuses of arbitrary stats of `skill` in arbitrary contexts (e.g. the stealth stats of one thieving target). */
+export function missingForStats(rc: RateContext, skill: string, specs: readonly StatSpec[]): Record<string, StatPotential> {
+  let m = candCache.get(rc);
+  if (!m) candCache.set(rc, (m = new Map()));
+  let cands = m.get(skill);
+  if (!cands) m.set(skill, (cands = buildCandidates(rc, skill)));
+  const out: Record<string, StatPotential> = {};
+  for (const sp of specs) {
+    const pot = statPotential(cands, sp.label, sp.ref, sp.objects, sp.total);
+    for (const e of pot.missing) e.stat = sp.label;
+    for (const g of pot.slots) for (const e of g.all) e.stat = sp.label;
+    out[sp.label] = pot;
+  }
+  return out;
+}
+
 // ===================================================================================================== main
-const KIND_ORDER: Record<string, number> = { 'mastery-rank': 0, shop: 1, pet: 2, astrology: 3, agility: 4 };
+const KIND_ORDER: Record<string, number> = { 'mastery-rank': 0, shop: 1, distraction: 2, heist: 3, pet: 4, astrology: 5, agility: 6 };
 const potCache = new WeakMap<RateContext, Map<string, SkillPotential>>();
 
 /** Missing bonuses per stat of `skill` (cached per RateContext). */
@@ -354,48 +499,7 @@ export function missingBonuses(rc: RateContext, skill: string): SkillPotential {
   }
 
   for (const [stat, st] of Object.entries(rates.skillBonuses)) {
-    const pot: StatPotential = { stat, statRef: st.stat, total: st.total, maxPossible: st.total, missing: [], slots: [] };
-    out.stats[stat] = pot;
-    if (!st.stat || !st.query) continue;
-    const ref: StatRef = st.stat;
-    const ctx = { objects: st.query.objects as Set<string> };
-    const negative = getStatDef(ref)?.kind === 'Negative';
-    const benefit = (v: number) => (negative ? -v : v);
-    const valueOf = (c: { mini: ModifierEngine }) => c.mini.stat(ref, ctx).total;
-    const entry = (c: Cand, value: number): MissingEntry => ({
-      id: c.id, kind: c.kind, label: c.label, ...(c.icon ? { icon: c.icon } : {}), value, requirement: c.requirement(),
-      ...(c.slot ? { slot: c.slot } : {}),
-    });
-
-    for (const c of cands.flat) {
-      const v = valueOf(c);
-      if (Math.abs(v) < EPS || benefit(v) <= 0) continue;
-      pot.missing.push(entry(c, v));
-    }
-    pot.missing.sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9) || benefit(b.value) - benefit(a.value));
-    let max = st.total + pot.missing.reduce((s, e) => s + e.value, 0);
-
-    for (const t of cands.types) {
-      const vals = t.cands
-        .map((c) => ({ c, v: valueOf(c) }))
-        .filter((x) => Math.abs(x.v) >= EPS && benefit(x.v) > 0)
-        .sort((a, b) => benefit(b.v) - benefit(a.v));
-      const eqVals = t.slots.map((s) => (s.equipped?.mini ? valueOf({ mini: s.equipped.mini }) : 0));
-      // best distinct items for the type's slots, equipped items compete too
-      const pool = [...vals.map((x) => x.v), ...eqVals].filter((v) => benefit(v) > 0).sort((a, b) => benefit(b) - benefit(a));
-      const picked = pool.slice(0, t.slots.length).reduce((s, v) => s + v, 0);
-      max += picked - eqVals.reduce((s, v) => s + v, 0);
-      if (!vals.length) continue;
-      t.slots.forEach((s, i) => {
-        const all = vals.map(({ c, v }) => entry({ ...c, slot: { id: s.id, name: s.name } }, v));
-        pot.slots.push({
-          slot: { id: s.id, name: s.name }, kind: t.kind,
-          ...(s.equipped ? { equipped: { item: s.equipped.item, name: s.equipped.name, icon: s.equipped.icon, value: eqVals[i]! } } : {}),
-          best: all[0]!, all,
-        });
-      });
-    }
-    pot.maxPossible = max;
+    out.stats[stat] = statPotential(cands, stat, st.stat, st.query?.objects as Set<string> | undefined, st.total);
   }
   cache.set(skill, out);
   return out;

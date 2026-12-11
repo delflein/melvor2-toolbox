@@ -63,8 +63,15 @@ export interface BankCoverage {
    * the action keeps running without the item's bonus (so later rates are lower than reported).
    */
   limitingConsumable?: ItemId;
-  /** How long the equipped stock of `limitingConsumable` lasts at this action's rate. */
+  /** How long the stock of `limitingConsumable` lasts at this action's rate (equipped stock; thieving food: the bank count). */
   consumableRunsOutMs?: number;
+  /**
+   * What ends `runsForMs`: 'inputs' = an input runs out in the bank; 'death' = the action is expected to stop before that because the
+   * player dies (thieving: failed steals deal damage, food while it lasts); 'lockpicks' = the chest's equipped lockpicks run out first. Absent when nothing limits the action.
+   */
+  limitReason?: 'inputs' | 'death' | 'lockpicks';
+  /** Expected time until the first death (thieving: thieving stops then). Set whenever a death can happen, also when it is not the limit. */
+  stopsAfterMs?: number;
 }
 
 export interface ActionRate {
@@ -96,7 +103,8 @@ export interface ActionRate {
   currencyCostPerAction?: Record<string, number>;
   /**
    * Equipped toolbelt items used up per action (expected trigger fires per action x trigger chance x (1 - toolbelt
-   * preservation chance)). Valued in inputGpPerHour / netGpPerHour; see BankCoverage.limitingConsumable. Set by finishRow.
+   * preservation chance); thieving: also the selected food, eaten from the bank). Valued in inputGpPerHour / netGpPerHour; see
+   * BankCoverage.limitingConsumable. Set by finishRow.
    */
   consumablesPerAction?: ItemAmount[];
   /** Expected currency produced per action (gold from thieving / fishing junk / Sacrificial Anvil, prayer points, ...). Gold is valued in outputGpPerHour. */

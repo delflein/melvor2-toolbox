@@ -234,8 +234,10 @@ export interface ConsumableUse {
   /** Expected trigger fires per action before preservation. */
   fires: number;
   preservation: number;
-  /** Units currently equipped (all toolbelts). */
+  /** Units currently available: equipped (all toolbelts), or in the bank for food. */
   stock: number;
+  /** Replaces the default explanation of the "Consumed" breakdown line (food). */
+  detail?: string;
 }
 
 const TRIGGER_FILTER_KEYS = ['recipe', 'category', 'subcategory', 'location', 'recipeType', 'product', 'course', 'path', 'obstacle', 'currency'];
@@ -293,6 +295,10 @@ export function bankCoverage(
   xpPerAction: number,
   outputGpPerAction: number,
   consumables: readonly ConsumableUse[] = [],
+  /** Expected time until the action stops by itself (thieving: the first death). Limits `runsForMs` when shorter. */
+  stopsAfterMs?: number,
+  /** Time until an equipped item the action cannot run without is used up (thieving chests: the lockpick). Limits `runsForMs` when shorter. */
+  accessRunsOutMs?: number,
 ): BankCoverage {
   let actions = Infinity;
   let limitingItem: string | undefined;
@@ -314,8 +320,28 @@ export function bankCoverage(
     if (consumableRunsOutMs === undefined || ms < consumableRunsOutMs) { consumableRunsOutMs = ms; limitingConsumable = c.item; }
   }
   const extra = limitingConsumable !== undefined ? { limitingConsumable, consumableRunsOutMs } : {};
+  // The first death ends the action: when it comes before the inputs run out it is the limit.
+  const stops = stopsAfterMs !== undefined && Number.isFinite(stopsAfterMs) && stopsAfterMs >= 0 && timePerActionMs > 0 ? stopsAfterMs : undefined;
+  const stopActions = stops !== undefined ? stops / timePerActionMs : Infinity;
+  const lock = accessRunsOutMs !== undefined && Number.isFinite(accessRunsOutMs) && timePerActionMs > 0 ? accessRunsOutMs : undefined;
+  const lockActions = lock !== undefined ? lock / timePerActionMs : Infinity;
+  const byLock = lock !== undefined && lockActions < Math.min(actions, stopActions);
+  if (byLock) {
+    return {
+      canMake: lockActions >= 1, runsForMs: lock!, actionsPossible: lockActions, totalXp: lockActions * xpPerAction, totalOutputGp: lockActions * outputGpPerAction,
+      limitReason: 'lockpicks', ...(stops !== undefined ? { stopsAfterMs: stops } : {}), ...extra,
+    };
+  }
+  const byDeath = stops !== undefined && stopActions < actions;
+  if (byDeath) {
+    return {
+      canMake: true, runsForMs: stops!, actionsPossible: stopActions, totalXp: stopActions * xpPerAction, totalOutputGp: stopActions * outputGpPerAction,
+      limitReason: 'death', stopsAfterMs: stops, ...extra,
+    };
+  }
+  const note = stops !== undefined ? { stopsAfterMs: stops } : {};
   if (actions === Infinity) {
-    return { canMake: true, runsForMs: Infinity, actionsPossible: Infinity, totalXp: Infinity, totalOutputGp: Infinity, ...extra };
+    return { canMake: true, runsForMs: Infinity, actionsPossible: Infinity, totalXp: Infinity, totalOutputGp: Infinity, ...note, ...extra };
   }
   const whole = Math.floor(actions + 1e-9);
   return {
@@ -323,8 +349,10 @@ export function bankCoverage(
     runsForMs: actions * timePerActionMs,
     actionsPossible: actions,
     limitingItem,
+    limitReason: 'inputs',
     totalXp: actions * xpPerAction,
     totalOutputGp: actions * outputGpPerAction,
+    ...note,
     ...extra,
   };
 }
@@ -335,9 +363,11 @@ export function finishRow(
   row: Omit<ActionRate, 'actionsPerHour' | 'xpPerHour' | 'outputGpPerHour' | 'inputGpPerHour' | 'netGpPerHour' | 'bank'>,
   /** Trigger events one action fires (for toolbelt consumables); see toolbeltConsumption. */
   fires: readonly TriggerFire[] = [],
+  /** Consumables that are not toolbelt items (thieving food, from the bank) and the expected time until the action stops by itself. */
+  extra: { uses?: readonly ConsumableUse[]; stopsAfterMs?: number; accessItems?: readonly string[] } = {},
 ): ActionRate {
   const perHour = row.timePerActionMs > 0 ? HOUR_MS / row.timePerActionMs : 0;
-  const uses = toolbeltConsumption(rc, row.skill, fires);
+  const uses = [...toolbeltConsumption(rc, row.skill, fires), ...(extra.uses ?? [])];
   const consumables: ItemAmount[] = uses.map((u) => ({ item: u.item, quantity: u.perAction }));
   const currency: CurrencyAmount[] = (row.currencyPerAction ?? []).filter((c) => c.amount > 0);
   const goldOut = currency.filter((c) => c.currency === GOLD).reduce((t, c) => t + c.amount, 0);
@@ -347,9 +377,13 @@ export function finishRow(
   for (const u of uses) {
     breakdown.push({
       label: `Consumed: ${itemName(rc.ix, u.item)}`,
-      value: `${u.perAction.toFixed(4)} per action (${u.fires.toFixed(3)} triggers x ${fmtPct(1 - u.preservation)} not preserved); ${u.stock} equipped, lasts ${fmtMs((u.stock / u.perAction) * row.timePerActionMs)}`,
+      value: u.detail ?? `${u.perAction.toFixed(4)} per action (${u.fires.toFixed(3)} triggers x ${fmtPct(1 - u.preservation)} not preserved); ${u.stock} equipped, lasts ${fmtMs((u.stock / u.perAction) * row.timePerActionMs)}`,
     });
   }
+  // A lock the player opens with an equipped consumable (chest lockpick): when it is used up the access requirement fails and the action stops.
+  // Toolbelt stacks are not refilled from the bank.
+  const access = uses.find((u) => u.perAction > 0 && extra.accessItems?.includes(u.item));
+  const accessRunsOutMs = access ? (access.stock / access.perAction) * row.timePerActionMs : undefined;
   const { currencyPerAction: _drop, ...rest } = row;
   return {
     ...rest,
@@ -361,7 +395,7 @@ export function finishRow(
     outputGpPerHour: outGp * perHour,
     inputGpPerHour: inGp * perHour,
     netGpPerHour: (outGp - inGp) * perHour,
-    bank: bankCoverage(rc, row.inputsPerAction, row.timePerActionMs, row.xpPerAction, outGp, uses),
+    bank: bankCoverage(rc, row.inputsPerAction, row.timePerActionMs, row.xpPerAction, outGp, uses, extra.stopsAfterMs, accessRunsOutMs),
   };
 }
 

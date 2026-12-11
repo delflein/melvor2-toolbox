@@ -1,4 +1,4 @@
-/** Skill page: header (level, mastery) and tabs XP / Gold / Mastery / Improve. Always opens on XP. */
+/** Skill page: header (level, mastery) and tabs XP / Gold / Mastery / Improve (+ Loot for thieving). Always opens on XP. */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { computeSkillRates } from '../../engine/rates/index.ts';
 import { skillGrid } from '../../engine/skill-grid.ts';
@@ -12,15 +12,18 @@ import { shortName } from '../state/skills.ts';
 import { RatesTab, type SortState } from './skill/RatesTab.tsx';
 import { MasteryTab } from './skill/MasteryTab.tsx';
 import { ImproveTab } from './skill/ImproveTab.tsx';
+import { LootTab } from './skill/loot/LootTab.tsx';
 import './skill/skill.css';
 
-export type SkillTab = 'xp' | 'gold' | 'mastery' | 'improve';
+export type SkillTab = 'xp' | 'gold' | 'mastery' | 'improve' | 'loot';
 const TABS = [
   { id: 'xp', label: 'XP' },
   { id: 'gold', label: 'Gold' },
   { id: 'mastery', label: 'Mastery' },
   { id: 'improve', label: 'Improve' },
 ] as const;
+const LOOT_TAB = { id: 'loot', label: 'Loot' } as const;
+const THIEVING = 'MelvorBase:Thieving';
 
 export function SkillPage(props: {
   skillId: string;
@@ -97,7 +100,7 @@ export function SkillPage(props: {
         <p class="muted">{rates?.unsupported ?? 'No rates available for this skill.'}</p>
       ) : (
         <>
-          <Tabs tabs={TABS} value={tab} onChange={setTab} />
+          <Tabs tabs={props.skillId === THIEVING ? [...TABS, LOOT_TAB] : TABS} value={tab} onChange={setTab} />
           {tab === 'xp' || tab === 'gold' ? (
             <RatesTab
               key={`${props.skillId}:${tab}`}
@@ -114,6 +117,8 @@ export function SkillPage(props: {
             />
           ) : tab === 'mastery' ? (
             <MasteryTab skillId={props.skillId} />
+          ) : tab === 'loot' && props.skillId === THIEVING ? (
+            <LootTab />
           ) : (
             <ImproveTab skillId={props.skillId} />
           )}

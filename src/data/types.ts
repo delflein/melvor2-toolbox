@@ -134,7 +134,8 @@ export interface ItemCapabilities {
   weapon?: { type: string; damageType?: string; elements?: string[]; requiredAmmoType?: string; [k: string]: unknown };
   toolbelt?: ToolbeltCapability;
   openable?: OpenableCapability;
-  food?: { baseHealing: number; bonuses?: Bonuses };
+  /** `bonuses.component` is the food component ("MelvorBase:Thieving/Food") the modifiers apply to while the food is selected and in stock. */
+  food?: { baseHealing: number; bonuses?: { component: string; modifiers: Bonuses } };
   /** Farming compost: `compostModifierTemplate` has placeholder-context modifiers. */
   compost?: { compostModifierTemplate?: Bonuses };
   fishingBait?: { bonuses?: Bonuses };

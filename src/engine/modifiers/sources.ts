@@ -5,13 +5,13 @@
 import type { GameData, Item, ModifierValue } from '../../data/types.ts';
 import type { PlayerState } from '../../model/player.ts';
 import { resolveValues, type EvalNotes } from './eval.ts';
-import { allGuildStatus, agilityTechniqueLevel, huntingJournalLevel, type GuildOptions, type GuildStatus } from './guild.ts';
+import { allGuildStatus, agilityTechniqueLevel, huntingJournalLevel, requirementsMet, type GuildOptions, type GuildStatus } from './guild.ts';
 import { runtimeObjectId, obj, deriveContext, valueObjects } from './contexts.ts';
 
 export interface ModifierSource {
   /** Unique id, e.g. "toolbelt:MelvorBase:HobforgeGloves". Used by withChanges to remove a source. */
   id: string;
-  /** toolbelt, potion, set-bonus, equipment, mastery-rank, shop, pet, astrology, astrology-event, bonfire, bait, hunting, farming, overgrowth, agility, other. */
+  /** toolbelt, potion, set-bonus, equipment, mastery-rank, shop, pet, astrology, astrology-event, bonfire, bait, hunting, farming, overgrowth, agility, distraction, heist, food, other. */
   kind: string;
   /** Readable label for breakdowns, e.g. "Hobforge Gloves (toolbelt)". */
   label: string;
@@ -228,15 +228,57 @@ export function collectModifierSources(data: GameData, player: PlayerState, opts
   // ------------------------------------------------------------------ farming plots
   collectFarming(data, player, add, items, notes);
 
+  // ------------------------------------------------------------------ thieving: distractions, heist bonuses, food bonuses
+  collectThieving(data, player, add, items);
+
   // Not persisted / not modelled
-  notes.add('Not modelled: thieving distractions/heist bonuses, ranching variants/enclosure upgrades, rare events, combat prayers/food/potions, farming plots that are still growing (need the farming engine).');
+  notes.add('Not modelled: ranching variants/enclosure upgrades, rare events, combat prayers/food/potions, farming plots that are still growing (need the farming engine).');
 
   return { sources, notes: [...notes], guild };
 }
 
-// ====================================================================================================== hunting
 type AddFn = (src: Omit<ModifierSource, 'multiplier'> & { multiplier?: number }) => void;
 
+// ====================================================================================================== thieving
+/**
+ * Bonuses the game applies on its own while their requirements are met (nothing of this is stored in the save):
+ *   - distraction (ActiveThievingLocation): the distraction's bonuses with the Category placeholder = the location id, multiplier 1,
+ *     for every distraction listed in the location's AvailableDistractions.
+ *   - heist bonus (ActiveThievingRecipe): the heist bonus' bonuses with the Recipe placeholder = the heist recipe id, multiplier 1,
+ *     for every id in the recipe's HeistBonuses.
+ *   - selected food (FoodComponent.SelectFood / LoadBonuses): Food.Bonuses.Modifiers while the food is selected on the component
+ *     they name (Thieving/Food) and at least one is in the bank.
+ */
+function collectThieving(data: GameData, player: PlayerState, add: AddFn, items: Map<string, Item>): void {
+  const distractions = new Map(data.recipes.thievingDistractions.map((d) => [d.id, d as unknown as ThievingBonusDef]));
+  for (const loc of data.recipes.thievingLocations as unknown as { id: string; name: string; availableDistractions?: string[] }[]) {
+    for (const did of loc.availableDistractions ?? []) {
+      const d = distractions.get(did);
+      if (!d?.bonuses?.length || !requirementsMet(d.requirements, player, data)) continue;
+      add({ id: `distraction:${loc.id}:${did}`, kind: 'distraction', label: `Distraction: ${d.name} (${loc.name})`, values: fillPlaceholders(d.bonuses, { Category: loc.id }) });
+    }
+  }
+  const heists = new Map(data.recipes.thievingHeistBonuses.map((h) => [h.id, h as unknown as ThievingBonusDef]));
+  for (const r of data.recipes.thieving) {
+    for (const hid of (r.heistBonuses ?? []) as string[]) {
+      const h = heists.get(hid);
+      if (!h?.bonuses?.length || !requirementsMet(h.requirements, player, data)) continue;
+      add({ id: `heist:${r.id}:${hid}`, kind: 'heist', label: `Heist bonus: ${h.name} (${r.name})`, values: fillPlaceholders(h.bonuses, { Recipe: r.id }) });
+    }
+  }
+  const food = player.thievingFood;
+  if (food && (player.bank.totals[food] ?? 0) > 0) {
+    const it = items.get(food);
+    const b = it?.capabilities?.food?.bonuses;
+    if (it && b?.modifiers?.length && b.component === 'MelvorBase:Thieving/Food') {
+      add({ id: `food:${food}`, kind: 'food', label: `Food: ${it.name} (thieving)`, values: b.modifiers });
+    }
+  }
+}
+
+interface ThievingBonusDef { id: string; name: string; bonuses?: ModifierValue[]; requirements?: unknown[] }
+
+// ====================================================================================================== hunting
 function collectHunting(data: GameData, player: PlayerState, add: AddFn, items: Map<string, Item>): void {
   const action = player.skillExtras['MelvorBase:Hunting']?.action as {
     animals?: Record<string, { selectedTrap: string | null; useBait: boolean; trapFailCount: number; traplessEnabled: boolean }>;

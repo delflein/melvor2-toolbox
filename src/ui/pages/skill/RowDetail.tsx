@@ -169,6 +169,9 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
   const ah = row.actionsPerHour;
   const slots = rc.player.toolbelt[props.skillId] ?? {};
   const equipped = (id: string) => Object.values(slots).reduce((n, e) => n + (e.item === id ? e.quantity : 0), 0);
+  // Thieving food is eaten from the bank, every other consumable is used up from the toolbelt.
+  const isFood = (id: string) => props.skillId === 'MelvorBase:Thieving' && id === rc.player.thievingFood;
+  const stockOf = (id: string) => (isFood(id) ? rc.player.bank.totals[id] ?? 0 : equipped(id));
   const hasInputs = row.inputsPerAction.length > 0 || Object.keys(row.currencyCostPerAction ?? {}).length > 0;
   const consumables = (row.consumablesPerAction ?? []).filter((c) => c.quantity > 0);
 
@@ -213,7 +216,7 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
             </thead>
             <tbody>
               <ItemRows rc={rc} title="Inputs" items={row.inputsPerAction} perHour={ah} />
-              <ItemRows rc={rc} title="Used up from toolbelt (stock = equipped)" items={row.consumablesPerAction ?? []} perHour={ah} stock={equipped} />
+              <ItemRows rc={rc} title="Used up (toolbelt: equipped; food: bank)" items={row.consumablesPerAction ?? []} perHour={ah} stock={stockOf} />
               <ItemRows rc={rc} title="Outputs" items={row.outputsPerAction} perHour={ah} />
               {(costs.length > 0 || gains.length > 0) && (
                 <tr class="skillpage-items-head"><td colSpan={4}>Currency</td></tr>
@@ -251,7 +254,7 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
 
         <section>
           <h4>With your bank</h4>
-          {!hasInputs ? (
+          {!hasInputs && !b.limitReason && b.stopsAfterMs === undefined ? (
             <p class="muted">Needs no inputs.</p>
           ) : b.canMake ? (
             <table class="skillpage-kv">
@@ -260,8 +263,15 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
                 <tr><td>Runs for</td><td class="num">{fmtDur(b.runsForMs)}</td></tr>
                 <tr><td>Total XP</td><td class="num">{fmtNum(b.totalXp, { compact: true })}</td></tr>
                 <tr><td>Total gold if all sold</td><td class="num">{fmtGp(b.totalOutputGp)}</td></tr>
-                {b.limitingItem && (
+                {b.limitReason === 'death' ? (
+                  <tr><td>Runs out first</td><td class="num">Expected death</td></tr>
+                ) : b.limitReason === 'lockpicks' ? (
+                  <tr><td>Runs out first</td><td class="num">Lockpicks run out</td></tr>
+                ) : b.limitingItem ? (
                   <tr><td>Runs out first</td><td class="num"><a href={hrefFor.item(b.limitingItem)}>{itemName(b.limitingItem)}</a></td></tr>
+                ) : null}
+                {b.stopsAfterMs !== undefined && b.limitReason !== 'death' && (
+                  <tr><td>Expected death after</td><td class="num">{fmtDur(b.stopsAfterMs)}</td></tr>
                 )}
               </tbody>
             </table>
@@ -272,12 +282,16 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
             </p>
           )}
           {consumables.map((c) => {
-            const have = equipped(c.item);
+            const food = isFood(c.item);
+            const have = stockOf(c.item);
             const ms = have > 0 && c.quantity > 0 && ah > 0 ? (have / (c.quantity * ah)) * 3_600_000 : 0;
+            const text = food
+              ? (have > 0 ? `(in bank ${fmtNum(have)}) food runs out after ≈${fmtDur(ms)}` : 'none in the bank')
+              : (have > 0 ? `(equipped ${fmtNum(have)}) lasts ≈${fmtDur(ms)}; its bonus ends then` : 'none equipped');
             return (
               <p key={c.item} class="skillpage-consumable">
                 <a href={hrefFor.item(c.item)}>{itemName(c.item)}</a>{' '}
-                <span class="muted">{have > 0 ? `(equipped ${fmtNum(have)}) lasts ≈${fmtDur(ms)}; its bonus ends then` : 'none equipped'}</span>
+                <span class="muted">{text}</span>
               </p>
             );
           })}

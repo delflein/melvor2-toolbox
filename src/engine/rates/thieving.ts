@@ -7,14 +7,21 @@
  *     counter advances by 1 (or 2 with SkipStageChance); XP + completion drops are granted when the counter passes MaxStages.
  *   failure: damage, and unless StunAvoidanceChance saves it a stun: the next timer fire (StunInterval) only ends the stun.
  * Expected time per action = attempts * interval + stuns * stunInterval, attempts = E[successes needed] / success chance.
+ *
+ * Failed steals also hurt: damage uniform over 1..Damage (DamageAvoidanceChance avoids it). The survival model (src/engine/survival.ts)
+ * turns that, the player's hitpoints and the selected thieving food into a food use per action and the expected time until the first
+ * death, after which thieving stops (BankCoverage.stopsAfterMs / limitReason).
  */
 import type { WeightedDrop, ThievingRecipe as ThievingRow } from '../../data/types.ts';
 import type { ActionRate, BreakdownLine, ItemAmount, SkillRates, StatTotal } from '../types.ts';
 import type { QueryContext } from '../modifiers.ts';
 import {
-  expectedStepTicks, finishRow, fmtMs, fmtPct, GOLD, itemName, levelOf, quantizeMs, requirementsStatus,
-  type RateContext,
+  expectedStepTicks, finishRow, fmtMs, fmtPct, GOLD, HOUR_MS, itemName, levelOf, quantizeMs, requirementsStatus,
+  type ConsumableUse, type RateContext,
 } from './common.ts';
+import { withEngine } from './common.ts';
+import { autoEatTrigger, maxHitpoints, thievingFoodStats, type FoodStats, type MaxHitpoints } from '../player-stats.ts';
+import { survival, type FoodRule, type SurvivalOutcome } from '../survival.ts';
 
 const T = 'MelvorBase:ThievingAction';
 const XP = 'MelvorBase:Experience';
@@ -42,7 +49,8 @@ function tableItems(table: readonly WeightedDrop[] | undefined, fortune: number,
   }
 }
 
-interface Calc {
+/** Everything the rate and loot engines need about one target, from the current modifiers. */
+export interface ThievingCalc {
   recipe: ThievingRow;
   ctx: QueryContext;
   interval: number;
@@ -56,25 +64,135 @@ interface Calc {
   rareChance: number;
   fortune: number;
   doubling: number;
+  /** StunAvoidanceChance. */
   avoid: number;
+  /** DamageAvoidanceChance: chance a failed steal deals no damage. */
+  damageAvoid: number;
+  /** SkipStageChance (clamped to 0..1). */
+  skip: number;
   sameArea: number;
   stats: Record<string, StatTotal>;
   /** Expected items / gold of ONE successful pickpocket (no completion drops). */
   perSuccessItems: Map<string, number>;
   /** Expected currency of ONE successful pickpocket (currency loot chance x average reward). */
   perSuccessCurrency: { currency: string; amount: number } | null;
+  /** Average amount of one currency reward (when the roll hits). */
+  currencyAverage: number;
   unlocked: boolean;
 }
 
-export function rates(rc: RateContext, skill: string): SkillRates {
-  const { engine: eng, ix, data } = rc;
+/** Expected course of one full action (all stages) of a target. */
+export interface TargetFlow {
+  /** Successful steals needed (stage skips included). */
+  successesNeeded: number;
+  attempts: number;
+  fails: number;
+  /** Stuns that actually happen (failures not saved by StunAvoidanceChance). */
+  stuns: number;
+  /** Real timer lengths (whole ticks). */
+  interval: number;
+  stunInterval: number;
+  timePerActionMs: number;
+  actionsPerHour: number;
+  failsPerHour: number;
+}
+
+export function targetFlow(c: ThievingCalc): TargetFlow {
+  const successesNeeded = expectedStepTicks(c.maxStages, c.skip);
+  const attempts = successesNeeded / c.success;
+  const fails = attempts - successesNeeded;
+  const stuns = fails * (1 - Math.min(1, Math.max(0, c.avoid)));
+  const interval = quantizeMs(c.interval);
+  const stunInterval = quantizeMs(c.stunInterval);
+  const timePerActionMs = attempts * interval + stuns * stunInterval;
+  const actionsPerHour = timePerActionMs > 0 ? HOUR_MS / timePerActionMs : 0;
+  return { successesNeeded, attempts, fails, stuns, interval, stunInterval, timePerActionMs, actionsPerHour, failsPerHour: fails * actionsPerHour };
+}
+
+/** The player's hitpoints and selected food, shared by every target. */
+export interface ThievingPlayer { maxHp: MaxHitpoints; food?: FoodStats }
+
+const playerCache = new WeakMap<RateContext, ThievingPlayer>();
+export function thievingPlayer(rc: RateContext): ThievingPlayer {
+  let p = playerCache.get(rc);
+  if (!p) {
+    const food = thievingFoodStats(rc);
+    playerCache.set(rc, (p = { maxHp: maxHitpoints(rc), ...(food ? { food } : {}) }));
+  }
+  return p;
+}
+
+export interface TargetSurvival {
+  maxHp: number;
+  /** Highest hit of a failed steal. */
+  maxHit: number;
+  outcome: SurvivalOutcome;
+  /** Auto-eat rule used (absent without food in the bank). */
+  foodRule?: FoodRule;
+  food?: FoodStats;
+}
+
+/** Survival of the player while stealing from `c` (food = the selected thieving food while it is in the bank). */
+export function targetSurvival(rc: RateContext, c: ThievingCalc, flow: TargetFlow): TargetSurvival {
+  const { maxHp, food } = thievingPlayer(rc);
+  const hasFood = !!food && food.inBank > 0;
+  const foodRule: FoodRule | undefined = hasFood && food
+    ? { trigger: autoEatTrigger(maxHp.total, food.threshold), limit: food.limit, healing: food.autoEatHealing, stock: food.inBank, preservation: food.preservation }
+    : undefined;
+  const maxHit = c.recipe.damage;
+  // The food's own bonuses (e.g. damage avoidance, stealth) end with the last piece: the no-food phase uses the calc without them.
+  let noFood: { avoid: number; failsPerHour: number } | undefined;
+  if (foodRule) {
+    const c2 = thievingCalcsWithoutFood(rc).get(c.recipe.id);
+    if (c2 && c2 !== c) noFood = { avoid: c2.damageAvoid, failsPerHour: targetFlow(c2).failsPerHour };
+  }
+  const outcome = survival({
+    maxHp: maxHp.total, maxHit, avoid: c.damageAvoid, failsPerHour: flow.failsPerHour, ...(foodRule ? { food: foodRule } : {}),
+    ...(noFood ? { noFood } : {}),
+  });
+  return { maxHp: maxHp.total, maxHit, outcome, ...(foodRule && food ? { foodRule, food } : {}) };
+}
+
+const calcCache = new WeakMap<RateContext, Map<string, ThievingCalc>>();
+
+/** Per-target calculations of the Thieving skill for the player's modifiers (cached per rate context). */
+export function thievingCalcs(rc: RateContext, skill = 'MelvorBase:Thieving'): Map<string, ThievingCalc> {
+  const hit = calcCache.get(rc);
+  if (hit) return hit;
+  const calcs = buildCalcs(rc, skill);
+  calcCache.set(rc, calcs);
+  return calcs;
+}
+
+const noFoodCache = new WeakMap<RateContext, Map<string, ThievingCalc>>();
+
+/** Like `thievingCalcs` but without the selected food's bonuses (what applies once the food is used up). Same map when the food has none. */
+export function thievingCalcsWithoutFood(rc: RateContext, skill = 'MelvorBase:Thieving'): Map<string, ThievingCalc> {
+  const hit = noFoodCache.get(rc);
+  if (hit) return hit;
+  const food = rc.player.thievingFood;
+  const sourceId = food ? `food:${food}` : '';
+  const calcs = food && rc.engine.sources.some((x) => x.id === sourceId)
+    ? buildCalcs(withEngine(rc, rc.engine.withChanges([], [sourceId])), skill)
+    : thievingCalcs(rc, skill);
+  noFoodCache.set(rc, calcs);
+  return calcs;
+}
+
+/** Requirements of a target: its own, its access requirements (chest key / lockpick) and its location's. */
+export function thievingRequirements(rc: RateContext, r: ThievingRow): unknown[] {
+  const loc = rc.data.recipes.thievingLocations.find((l) => l.id === r.category);
+  return [...(r.requirements ?? []), ...(r.accessRequirements ?? []), ...(((loc as { requirements?: unknown[] } | undefined)?.requirements) ?? [])];
+}
+
+function buildCalcs(rc: RateContext, skill: string): Map<string, ThievingCalc> {
+  const { engine: eng, data } = rc;
   const level = levelOf(rc.player, skill);
   const stat = (name: string, ctx: QueryContext): StatTotal => eng.stat({ type: T, name }, ctx);
+  const reqsOf = (r: ThievingRow): unknown[] => thievingRequirements(rc, r);
 
-  const locationReqs = new Map(data.recipes.thievingLocations.map((l) => [l.id, (l.requirements ?? []) as unknown[]]));
-  const reqsOf = (r: ThievingRow): unknown[] => [...(r.requirements ?? []), ...(r.accessRequirements ?? []), ...(locationReqs.get(r.category ?? '') ?? [])];
+  const calcs = new Map<string, ThievingCalc>();
 
-  const calcs = new Map<string, Calc>();
   for (const r of data.recipes.thieving) {
     const ctx = eng.ctx('ThievingAction', { skill, recipe: r.id });
     const s = (n: string) => stat(n, ctx);
@@ -96,10 +214,12 @@ export function rates(rc: RateContext, skill: string): SkillRates {
 
     // Expected currency of one reward roll (CurrencyQuantityRange modified per bound, then uniform).
     let perSuccessCurrency: { currency: string; amount: number } | null = null;
+    let currencyAverage = 0;
     if (r.currencyReward) {
       const mod = (q: number) => Math.max(0, Math.floor((q + flatCur.total) * (1 + pctCur.total)));
       const lo = mod(r.currencyReward.minQuantity), hi = mod(r.currencyReward.maxQuantity);
-      perSuccessCurrency = { currency: r.currencyReward.currency, amount: currencyChance * (lo + hi) / 2 };
+      currencyAverage = (lo + hi) / 2;
+      perSuccessCurrency = { currency: r.currencyReward.currency, amount: currencyChance * currencyAverage };
     }
     const perSuccessItems = new Map<string, number>();
     tableItems(r.commonDropTable, fortune, doubling, commonChance, perSuccessItems);
@@ -120,33 +240,40 @@ export function rates(rc: RateContext, skill: string): SkillRates {
       fortune,
       doubling,
       avoid: s('StunAvoidanceChance').total,
+      damageAvoid: Math.min(1, Math.max(0, s('DamageAvoidanceChance').total)),
+      skip: Math.min(1, Math.max(0, s('SkipStageChance').total)),
       sameArea: s('SameAreaPickpocketChance').total,
       stats: {
         interval: { total: pctI.total, sources: [...flatI.sources, ...pctI.sources] },
         stealthFlat: flatS, stealthPct: pctS, perceptionFlat: flatP, perceptionPct: pctP,
         stunFlat: flatSI, stunPct: pctSI,
-        skip: s('SkipStageChance'), doubling: s('DoublingChance'), avoid: s('StunAvoidanceChance'),
+        skip: s('SkipStageChance'), doubling: s('DoublingChance'), avoid: s('StunAvoidanceChance'), damageAvoid: s('DamageAvoidanceChance'),
         fortune: s('FlatFortune'), sameArea: s('SameAreaPickpocketChance'),
       },
       perSuccessItems,
       perSuccessCurrency,
+      currencyAverage,
       unlocked: requirementsStatus(rc, reqsOf(r)).unlocked,
     });
   }
+  return calcs;
+}
+
+const fmtHours = (h: number): string => (h >= 100 ? `${Math.round(h)} h` : h >= 1 ? `${h.toFixed(1)} h` : `${Math.round(h * 60)} min`);
+
+export function rates(rc: RateContext, skill: string): SkillRates {
+  const { engine: eng, data } = rc;
+  const stat = (name: string, ctx: QueryContext): StatTotal => eng.stat({ type: T, name }, ctx);
+  const calcs = thievingCalcs(rc, skill);
 
   const rows: ActionRate[] = [];
   for (const r of data.recipes.thieving) {
     const c = calcs.get(r.id)!;
-    const st = requirementsStatus(rc, reqsOf(r));
+    const st = requirementsStatus(rc, thievingRequirements(rc, r));
     const skipStat = c.stats.skip!;
-    const skip = Math.min(1, Math.max(0, skipStat.total));
-    const successesNeeded = expectedStepTicks(c.maxStages, skip);
-    const attempts = successesNeeded / c.success;
-    const fails = attempts - successesNeeded;
-    const stuns = fails * (1 - Math.min(1, Math.max(0, c.avoid)));
-    const interval = quantizeMs(c.interval);
-    const stunInterval = quantizeMs(c.stunInterval);
-    const timePerActionMs = attempts * interval + stuns * stunInterval;
+    const skip = c.skip;
+    const flow = targetFlow(c);
+    const { successesNeeded, attempts, fails, stuns, interval, stunInterval, timePerActionMs } = flow;
 
     // Rewards: per success (own + same-area extra pickpockets) and once on completion.
     const items = new Map<string, number>();
@@ -188,6 +315,30 @@ export function rates(rc: RateContext, skill: string): SkillRates {
     if (c.fortune > 0) lines.push({ label: 'Fortune (loot quantity %)', value: String(c.fortune), stat: c.stats.fortune });
     if (c.doubling > 0) lines.push({ label: 'Loot doubling', value: fmtPct(c.doubling), stat: c.stats.doubling });
     if (sameAreaGp > 0) lines.push({ label: 'Extra same-area pickpockets', value: `${sameAreaGp.toFixed(2)} per action`, stat: c.stats.sameArea });
+
+    // Damage, food and the expected death (unlocked targets only: the rows of locked ones are never played).
+    const uses: ConsumableUse[] = [];
+    let stopsAfterMs: number | undefined;
+    let deathNote: string | undefined;
+    if (st.unlocked && fails > 0) {
+      const sv = targetSurvival(rc, c, flow);
+      const o = sv.outcome;
+      lines.push({ label: `Damage per failed steal (1-${sv.maxHit}, ${fmtPct(c.damageAvoid)} avoided)`, value: `${sv.maxHp} max hitpoints`, stat: c.stats.damageAvoid });
+      if (sv.food && sv.foodRule && o.foodPerFail > 0) {
+        const name = itemName(rc.ix, sv.food.item);
+        const perAction = o.foodPerFail * fails;
+        uses.push({
+          item: sv.food.item, perAction, fires: o.eatsPerFail * fails, preservation: sv.food.preservation, stock: sv.food.inBank,
+          detail: `${perAction.toFixed(4)} per action (auto-eat at ${fmtPct(sv.food.threshold)}, ${sv.food.autoEatHealing} hp per piece); ${sv.food.inBank} in the bank, lasts ${fmtMs((sv.food.inBank / perAction) * timePerActionMs)}`,
+        });
+        lines.push({ label: `Food: ${name}`, value: `${(perAction * flow.actionsPerHour).toFixed(1)} per hour` });
+      }
+      if (o.canDie && Number.isFinite(o.expectedHoursToDeath)) {
+        stopsAfterMs = o.expectedHoursToDeath * HOUR_MS;
+        lines.push({ label: `Expected death after ~${fmtHours(o.expectedHoursToDeath)}`, value: 'thieving stops' });
+        deathNote = 'A death restores your hitpoints, costs 10% of a random toolbelt slot (the whole item for single items) and stops thieving.';
+      }
+    }
     const row = finishRow(rc, {
       skill,
       actionId: r.id,
@@ -208,13 +359,9 @@ export function rates(rc: RateContext, skill: string): SkillRates {
       { type: 'MelvorBase:ThievingActionPerformed', perAction: successesNeeded, props: { recipe: r.id, recipeType: r.recipeType, success: true } },
       { type: 'MelvorBase:ThievingActionPerformed', perAction: fails, props: { recipe: r.id, recipeType: r.recipeType, success: false } },
       { type: 'MelvorBase:GainExperience', perAction: 1 },
-    ]);
-    const notes = [
-      'Currency rewards are in currencyPerAction (gold is valued; outputs list only items).',
-      'Damage taken on failures and death risk are not modeled.',
-    ];
-    if (r.recipeType?.endsWith(':Heist')) notes.push('Heist bonuses and distractions are not stored in the save and not modeled.');
-    else if ((data.recipes.thievingDistractions?.length ?? 0) > 0) notes.push('Location distractions are not stored in the save and not modeled.');
+    ], { uses, stopsAfterMs, accessItems: ((r.accessRequirements ?? []) as { item?: string }[]).map((a) => a.item ?? '').filter(Boolean) });
+    const notes = ['Currency rewards are in currencyPerAction (gold is valued; outputs list only items).'];
+    if (deathNote) notes.push(deathNote);
     if (r.currencyReward && r.currencyReward.currency !== GOLD) notes.push(`Also drops ${r.currencyReward.currency.replace(/^.*:/, '')} (listed in currencyPerAction, not valued).`);
     row.notes = notes;
     rows.push(row);

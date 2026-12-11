@@ -61,6 +61,10 @@ export const CONTEXT_KEYS = {
   ItemSale: ['Component', 'Item', 'Currency'],
   OfflineProgress: ['Component'],
   Experience: ['Component'],
+  /** Food stats (healing, auto eat, preservation): the food component and the selected item. */
+  CombatFood: ['Component', 'Item'],
+  /** Character stats (max hitpoints, combat levels, ...). Component of the player is "MelvorBase:Combat/Player". */
+  Character: ['Component', 'CombatStyle', 'AttackStance', 'CombatLevel', 'CombatStat', 'DamageType', 'Effect', 'Element'],
 } as const;
 
 export type ContextKind = keyof typeof CONTEXT_KEYS;
@@ -94,7 +98,7 @@ const COMPONENT_SUFFIX: Partial<Record<ContextKind, string>> = {
   WoodcuttingAction: 'Action', FishingAction: 'Action', FiremakingAction: 'Action', ThievingAction: 'Action',
   HuntingAction: 'Action', AgilityAction: 'Action', AstrologyAction: 'Action',
   FarmingAction: 'Passive', RanchingAction: 'Passive', Experience: 'Experience', Toolbelt: 'Toolbelt',
-  FiremakingBonfire: 'Bonfire', FishingBait: 'BaitComponent', GrainMill: 'GrainMill', GrainMillInventory: 'GrainMillInventory',
+  FiremakingBonfire: 'Bonfire', FishingBait: 'BaitComponent', CombatFood: 'Food', Character: 'Player', GrainMill: 'GrainMill', GrainMillInventory: 'GrainMillInventory',
 };
 
 interface Lookup { [id: string]: Record<string, unknown> | undefined }

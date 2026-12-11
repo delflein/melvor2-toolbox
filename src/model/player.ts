@@ -80,6 +80,15 @@ export interface QuestProgress {
   steps: QuestStepProgress[];
 }
 
+export interface ThievingHistory {
+  timesLooted: number;
+  items: Record<ItemId, number>;
+  currencies: Record<string, number>;
+  timeSpentMs: number;
+  stealingMs: number;
+  stunnedMs: number;
+}
+
 export interface PlayerState {
   meta: SaveMeta;
   skills: Record<SkillId, SkillState>;
@@ -118,6 +127,15 @@ export interface PlayerState {
   equipmentLoadouts: Record<string, Record<string, EquippedItem>>;
   /** Skill -> toolbelt loadout id -> slot id -> item (empty slots omitted). */
   toolbeltLoadouts: Record<SkillId, Record<string, Record<string, EquippedItem>>>;
+  /**
+   * Thieving loot history (the game keeps the 15 most recently looted targets): recipe id -> totals since that target's history
+   * was last reset. `timesLooted` counts successful steals (each success rolls loot). Times in ms.
+   */
+  thievingHistory?: Record<string, ThievingHistory>;
+  /** Food selected on the Thieving entity (item id). Eaten from the bank. Absent when none is selected. */
+  thievingFood?: ItemId;
+  /** Current global hitpoints (shared by all skills and combat) when the save was written. */
+  currentHitpoints?: number;
   /** Actions running when the save was written (empty for save strings copied at character select). */
   activeActions: ActiveActionState[];
   /** Components that failed to decode (the rest of the state is still valid). Empty when everything decoded. */

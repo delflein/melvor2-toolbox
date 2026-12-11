@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { fixturesAvailable, loadFixtures, renderWithApp } from './helpers/render.tsx';
+import { fmtChance, fmtDropChance } from '../src/ui/pages/skill/loot/format.ts';
+import { BellCurve } from '../src/ui/pages/skill/loot/LuckPanel.tsx';
+import { LootTab } from '../src/ui/pages/skill/loot/LootTab.tsx';
+import { SkillPage } from '../src/ui/pages/SkillPage.tsx';
+import { luck } from '../src/engine/thieving-loot.ts';
+import { renderToString } from 'preact-render-to-string';
+
+const THIEVING = 'MelvorBase:Thieving';
+const clean = (html: string) => expect(html).not.toMatch(/NaN|undefined|Infinity/);
+
+describe('loot formatting', () => {
+  it('formats chances', () => {
+    expect(fmtChance(0)).toBe('0%');
+    expect(fmtChance(0.0004)).toBe('<0.1%');
+    expect(fmtChance(0.25)).toBe('25%');
+    expect(fmtDropChance(0.00001)).toBe('<0.01%');
+  });
+  it('bell curve renders an SVG with the actual count marked', () => {
+    const r = luck(0.04, 120, 9);
+    const html = renderToString(<BellCurve curve={r.curve} mean={r.mean} actual={9} />);
+    expect(html).toContain('<svg');
+    expect(html).toContain('var(--accent)');
+    clean(html);
+  });
+});
+
+describe.skipIf(!fixturesAvailable())('Thieving Loot tab', async () => {
+  if (!fixturesAvailable()) return;
+  const fx = (await loadFixtures())!;
+  for (const name of ['live', 'old'] as const) {
+    describe(name, () => {
+      const player = fx[name];
+      it('overview lists targets and a hint', () => {
+        const html = renderWithApp(<LootTab />, fx, { player });
+        clean(html);
+        expect(html).toContain('Best ever');
+        expect(html).toContain('Death/h');
+        expect(html).toContain('Citizen');
+        expect(html).toContain('Select a target');
+      });
+      it('detail sections', () => {
+        const html = renderWithApp(<LootTab initialSelected="MelvorBase:Citizen" />, fx, { player });
+        clean(html);
+        for (const s of ['Drops', 'Survival', 'Stealth', 'Chance per success', '90 % within', 'Luck check']) expect(html).toContain(s);
+        expect(html).toContain('Death chance per hour');
+      });
+      it('luck panel opens with a history message or counts', () => {
+        const id = 'MelvorBase:Citizen';
+        const html = renderWithApp(<LootTab initialSelected={id} initialLuck />, fx, { player });
+        clean(html);
+        if (player.thievingHistory?.[id]) expect(html).toContain('successful steals');
+        else expect(html).toContain('No loot history in this save for this target.');
+      });
+      it('every target renders its detail', () => {
+        const ids = Object.keys(player.thievingHistory ?? {});
+        for (const id of ids) {
+          const html = renderWithApp(<LootTab initialSelected={id} initialLuck />, fx, { player });
+          clean(html);
+          expect(html).toContain('Luck check');
+        }
+      });
+    });
+  }
+  it('skill page shows the Loot tab for thieving only', () => {
+    const t = renderWithApp(<SkillPage skillId={THIEVING} />, fx);
+    expect(t).toContain('>Loot<');
+    const s = renderWithApp(<SkillPage skillId="MelvorBase:Smithing" />, fx);
+    expect(s).not.toContain('>Loot<');
+    const l = renderWithApp(<SkillPage skillId={THIEVING} initialTab="loot" />, fx);
+    expect(l).toContain('Best now');
+  });
+});

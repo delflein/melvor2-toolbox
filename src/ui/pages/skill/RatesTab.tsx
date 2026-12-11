@@ -93,7 +93,7 @@ export function RatesTab(props: {
   const cols: { key: SortKey; label: string; num: boolean; title?: string }[] = bankOnly
     ? [
         { key: 'name', label: 'Action', num: false },
-        { key: 'runs', label: 'Runs for', num: true, title: 'How long the bank sustains this action' },
+        { key: 'runs', label: 'Runs for', num: true, title: 'How long the bank sustains this action (thieving: until the expected first death)' },
         { key: 'main', label: mainLabel, num: true, title: 'Expected, with your current modifiers' },
         { key: 'total', label: totalLabel, num: true, title: 'Until the bank runs out' },
       ]
@@ -101,7 +101,7 @@ export function RatesTab(props: {
         { key: 'name', label: 'Action', num: false },
         { key: 'main', label: mainLabel, num: true, title: 'Expected, with your current modifiers' },
         { key: 'actions', label: 'Crafts/h', num: true },
-        { key: 'runs', label: 'Runs for', num: true, title: 'How long the bank sustains this action' },
+        { key: 'runs', label: 'Runs for', num: true, title: 'How long the bank sustains this action (thieving: until the expected first death)' },
       ];
 
   const click = (key: SortKey) =>

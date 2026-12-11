@@ -216,6 +216,21 @@ export function buildPlayerState(save: SaveStructure, options: BuildOptions = {}
     }
 
     switch (short(id)) {
+      case 'Thieving': {
+        const history = read(entity, 'LootHistory', c.readThievingLootHistory);
+        if (history) {
+          state.thievingHistory = {};
+          for (const [recipe, h] of Object.entries(history)) {
+            state.thievingHistory[recipe] = {
+              timesLooted: h.timesLooted, items: h.items, currencies: h.currencies,
+              timeSpentMs: h.timeSpentMs, stealingMs: h.stealingMs, stunnedMs: h.stunnedMs,
+            };
+          }
+        }
+        const food = read(entity, 'Food', (b) => c.readFoodSelection(b));
+        if (food) state.thievingFood = food;
+        break;
+      }
       case 'Fishing': {
         const bait = read(entity, 'BaitComponent', c.readFishingBait);
         if (bait) extras(id).bait = bait.selectedBait;
@@ -285,6 +300,8 @@ export function buildPlayerState(save: SaveStructure, options: BuildOptions = {}
   // Combat equipment
   const combat = save.entities.get(COMBAT);
   if (combat) {
+    const hp = read(combat, 'Player', (b) => c.readGlobalHitpoints(b));
+    if (hp !== undefined) state.currentHitpoints = hp;
     const eq = read(combat, 'Equipment', c.readEquipment);
     if (eq) {
       state.equipment = toEquipped(eq.slots);

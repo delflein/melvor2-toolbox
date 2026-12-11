@@ -213,6 +213,32 @@ export function evalCondition(cond: Record<string, unknown> & { type: string }, 
   return evalGoalLike(cond, p, data);
 }
 
+/**
+ * Whether a ConditionGroup of live requirements is met (e.g. a thieving distraction / heist bonus): a requirement flagged `isOr`
+ * is OR-ed with the previous ones, the resulting groups are AND-ed. Level, shop purchase and "item equipped" requirements are exact;
+ * the rest is evaluated by `evalCondition`, and a requirement that cannot be evaluated counts as NOT met (a bonus is never
+ * granted on a guess).
+ */
+export function requirementsMet(reqs: readonly unknown[] | undefined, p: PlayerState, data: GameData): boolean {
+  const one = (r: Record<string, unknown> & { type: string }): boolean => {
+    switch (r.type) {
+      case 'MelvorBase:ShopPurchase': return (p.shop[r.shopPurchase as string] ?? 0) >= Number(r.amount ?? 1);
+      case 'MelvorBase:ToolbeltItemEquipped': {
+        const slots = p.toolbelt[entityOf(r.component) ?? ''] ?? {};
+        return Object.values(slots).some((e) => e.item === r.item && e.quantity > 0);
+      }
+      case 'MelvorBase:EquipmentItemEquipped': return Object.values(p.equipment).some((e) => e.item === r.item);
+      default: return evalCondition(r, p, data) === 'yes';
+    }
+  };
+  const groups: (Record<string, unknown> & { type: string })[][] = [];
+  for (const r of (reqs ?? []) as (Record<string, unknown> & { type: string })[]) {
+    if (r.isOr && groups.length) groups[groups.length - 1]!.push(r);
+    else groups.push([r]);
+  }
+  return groups.every((g) => g.some(one));
+}
+
 export function taskState(task: MasteryTask, p: PlayerState, data: GameData): Tri {
   const prog = p.mastery[task.skill]?.[task.id];
   let state: Tri = 'yes';

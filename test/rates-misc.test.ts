@@ -107,18 +107,20 @@ describe.skipIf(!existsSync(DATA_PATH))('misc skill rates (thieving, hunting, ag
       if (fx.name === 'my-save.txt') {
         it('thieving: Citizen hand-computed', () => {
           // Level 73 -> stealth 143 (level + flat bonuses) vs Citizen perception 32: success = min(1, 243/132) = 100%, 1 stage.
-          // Time = 1 attempt * 3000 ms = 180 ticks. XP = 7 * (1 + 0.03 ring + 0.10 mastery) = 7.91.
+          // Time = 1 attempt * 3000 ms * (1 - 5% "Slime Getaway" distraction of Lowtown, bought in the shop) = 2850 ms = 171 ticks. XP = 7 * (1 + 0.03 ring + 0.10 mastery) = 7.91.
           // Common table (15%): Stone 700/1000, Bread 300/1000, loot doubling 3% -> Stone 0.15 * 0.7 * 1.03 = 0.10815.
           // Gold: 85% * (3 + 12)/2 = 6.375 per success (currency counts as gold).
           const r = row(THIEVING, 'Citizen');
-          expect(r.timePerActionMs).toBeCloseTo(3000, 6);
+          expect(player.shop['MelvorBase:SlimeGetaway']).toBeGreaterThan(0);
+          expect(r.timePerActionMs).toBeCloseTo(2850, 6);
+          expect(r.breakdown.find((b) => b.label === 'Attempt interval')!.stat!.sources.some((s) => s.kind === 'distraction')).toBe(true);
           expect(r.xpPerAction).toBeCloseTo(7.91, 9);
           const stone = r.outputsPerAction.find((o) => o.item === 'MelvorBase:Stone')!;
           expect(stone.quantity).toBeCloseTo(0.10815, 9);
           expect(r.outputGpPerHour / r.actionsPerHour).toBeGreaterThan(6.375);
           // a hard target: failures cost attempts and stuns
           const hard = row(THIEVING, 'Thug');
-          expect(hard.timePerActionMs).toBeGreaterThanOrEqual(3000);
+          expect(hard.timePerActionMs).toBeGreaterThanOrEqual(2850);
         });
 
         it('thieving: timing matches the saved action timer', () => {

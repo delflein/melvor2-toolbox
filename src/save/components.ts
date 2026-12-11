@@ -636,6 +636,74 @@ export function readThievingAction(b: Uint8Array, strict = false): ThievingActio
   });
 }
 
+/** Loot history of one thieving target (the "ThievingHistory" region). Times are in milliseconds. */
+export interface ThievingHistoryState {
+  /** Successful steals of the target since the history was last reset (every success counts, not only completed actions). */
+  timesLooted: number;
+  items: Record<string, number>;
+  currencies: Record<string, number>;
+  /** Experience gained, keyed by "<entity>/<component>" (e.g. "MelvorBase:Thieving/Experience"). */
+  experience: Record<string, number>;
+  lastUpdatedTick: number;
+  timeSpentMs: number;
+  stealingMs: number;
+  stunnedMs: number;
+}
+
+/** A TimeSpan is written as a 64-bit tick count (100 ns units); returned in milliseconds. */
+const timeSpanMs = (r: BinaryReader): number => Number(r.i64Big()) / 10_000;
+
+/**
+ * "LootHistory" component of Thieving: `int count`, per entry a recipe id and a "ThievingHistory" region:
+ * int timesLooted, items (int quantity, item id), currencies (long quantity, currency id), ulong lastUpdatedTick, TimeSpan timeSpent,
+ * experience (double amount, component ref = entity id + component id), TimeSpan timeSpentStealing, TimeSpan timeSpentStunned.
+ * The game keeps at most 15 histories (the least recently updated ones are dropped).
+ */
+export function readThievingLootHistory(b: Uint8Array, strict = false): Record<string, ThievingHistoryState> {
+  return component(b, strict, 'ThievingLootHistory', (r) =>
+    keyedRegions(r, strict, 'ThievingHistory', (s) => {
+      const timesLooted = s.i32();
+      const items: Record<string, number> = {};
+      s.list((x) => {
+        const q = x.i32();
+        const id = x.string();
+        items[id] = (items[id] ?? 0) + q;
+      });
+      const currencies: Record<string, number> = {};
+      s.list((x) => {
+        const q = x.i64();
+        const id = x.string();
+        currencies[id] = (currencies[id] ?? 0) + q;
+      });
+      const lastUpdatedTick = s.i64();
+      const timeSpentMs = timeSpanMs(s);
+      const experience: Record<string, number> = {};
+      s.list((x) => {
+        const amount = x.f64();
+        const key = `${x.string()}/${x.string()}`;
+        experience[key] = (experience[key] ?? 0) + amount;
+      });
+      const stealingMs = timeSpanMs(s);
+      const stunnedMs = timeSpanMs(s);
+      return { timesLooted, items, currencies, experience, lastUpdatedTick, timeSpentMs, stealingMs, stunnedMs };
+    }));
+}
+
+/**
+ * "Food" component (Thieving, Combat, Agility): bool hasSelected, [selected item id], favourites (item ids), hidden items (item ids),
+ * bool hidePlaceholders, bool showHidden, int sortOrder, loadouts (slot id, item id). Only the selection is decoded, so the tail is
+ * not length-checked.
+ */
+export function readFoodSelection(b: Uint8Array): string | null {
+  const r = new BinaryReader(b);
+  return r.bool() ? r.string() : null;
+}
+
+/** "Player" component of Combat: starts with the global hitpoints region (int current hitpoints); the rest is ignored. */
+export function readGlobalHitpoints(b: Uint8Array): number {
+  return new BinaryReader(b).region().i32();
+}
+
 export interface AstrologyActionState {
   isStarted: boolean;
   timer: TickTimerState;

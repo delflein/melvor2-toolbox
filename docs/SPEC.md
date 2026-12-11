@@ -78,6 +78,36 @@ Mechanics: per-skill pool of guild points from tasks ("Complete N crafts" of a c
 - **Upgrade impact**: only upgrades obtainable now (dashboard rule), each with % gain on rates and cost.
 - **Gear check**: equipped vs. better gear owned **or obtainable now**, with gain per swap.
 
+### Thieving: Loot tab (interview 2026-12-11)
+Thieving keeps XP · Gold · Mastery · Improve for quick comparison and adds a **Loot** tab (thieving only).
+- **Overview table**, one row per target (locked ones dimmed with their level):
+  - success %, plus best reachable % now and best ever;
+  - stages;
+  - death chance per hour;
+  - XP/h and gold/h.
+- Clicking a row opens the detail below the table.
+- **Drop table** per target: every drop (currency, common, rare, completion) with
+  - expected per hour,
+  - chance per successful steal,
+  - time to first drop (expected, and the 90 % "unlucky" time).
+
+  Numbers use the player's current stealth, stages, stun time and fortune.
+- **Survival**:
+  - The player's max HP comes from a small player-stat engine: Hitpoints level × 10, then % and flat modifiers. This engine is the seed of the later Combat pages.
+  - Uses the food selected for thieving and its bank count, with auto-eat threshold and healing.
+  - Shows "safe for ~X h until food runs out", then the death chance per hour after that.
+  - States what a death costs: a random toolbelt slot loses 10 % of its stack (or the item), and thieving stops.
+- **Stealth**:
+  - Many targets never reach 100 %, so show current %, **best now** (sources whose requirements are already met) and **best ever** (every source in the game).
+  - Below that, the missing stealth sources with their requirement, as on the Improve tab.
+- **Access** (chests): Lockpick or key.
+  - Without the key, show lockpicks per hour and how long the stock lasts.
+  - Point out the key, which is never used up and gives +500 stealth and +50 fortune on that chest.
+- **Heist bonuses** (heists) and **distractions** (buy once, own forever; may need other skills): what each does, its requirement, and whether the player has it.
+- **Luck panel** (not on the first view; opened per target): drop counts from the save's loot history.
+  - For each drop, the actual count against the expected distribution for the player's number of successful steals.
+  - A bell curve with the player's position marked as a percentile.
+
 ## Bank
 
 Answers: what can I sell safely · is it worth processing first · what is it all worth. **Facts only, no verdicts.**
