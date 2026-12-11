@@ -29,6 +29,17 @@ describe.skipIf(!fixturesAvailable())('mastery tab render', async () => {
             expect(html).toContain(`>${nr.missing.toLocaleString('en-US')}<`);
           } else expect(html).toContain('Top rank reached');
         });
+        it('craft combos section lists crafts that push several tasks', () => {
+          const html = render();
+          clean(html);
+          if (view.combos.length === 0) {
+            expect(html).not.toContain('One craft, several tasks');
+            return;
+          }
+          expect(html).toContain('One craft, several tasks');
+          expect(html).toContain(esc(view.combos[0]!.rowName));
+          expect(html).toContain('less time');
+        });
         for (const sort of ['time', 'pph', 'done'] as const) {
           it(`sort ${sort}: first task is the engine-derived one`, () => {
             const { rows } = chainRows(view, sort);
