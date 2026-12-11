@@ -56,25 +56,6 @@ describe.skipIf(!ready)('mastery tab', () => {
           }
         });
 
-        it(`${skill}: craft combos finish several tasks together faster than one by one`, () => {
-          for (const bankOnly of [false, true]) {
-            const v = computeMastery(rc, skill, { bankOnly })!;
-            for (const c of v.combos) {
-              expect(c.best.count).toBeGreaterThanOrEqual(2);
-              expect(c.best.count).toBeLessThanOrEqual(c.tasks.length);
-              expect(c.best.hours).toBeLessThan(c.separateHours);
-              expect(c.saved).toBeGreaterThan(0.01);
-              expect(c.best.points).toBe(c.tasks.slice(0, c.best.count).reduce((s, t) => s + t.points, 0));
-              expect(c.best.hours).toBeCloseTo(c.tasks[c.best.count - 1]!.hours, 9);
-              for (let i = 1; i < c.tasks.length; i++) expect(c.tasks[i]!.hours).toBeGreaterThanOrEqual(c.tasks[i - 1]!.hours);
-              // only open, unblocked tasks; every combo task is advanced by that row
-              const adv = new Set((v.rowTasks[c.rowId] ?? []).map((a) => a.taskId));
-              for (const t of c.tasks) expect(adv.has(t.taskId)).toBe(true);
-            }
-            for (let i = 1; i < v.combos.length; i++) expect(v.combos[i]!.best.pointsPerHour).toBeLessThanOrEqual(v.combos[i - 1]!.best.pointsPerHour);
-          }
-        });
-
         it(`${skill}: every open goal task with an unlocked matching row has a finite ETA`, () => {
           const v = computeMastery(rc, skill)!;
           const rows = computeSkillRates(rc, skill).rows;

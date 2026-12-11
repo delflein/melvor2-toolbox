@@ -9,9 +9,6 @@
  *  - bank-only mode (best action limited to rows the bank can make, with how far the bank gets),
  *  - `rowTasks`: for every ActionRate row the open tasks it advances (row detail "every task this craft advances"),
  *  - `other`: tasks without a time estimate (unlock X, reach level, pets, quests ...) with requirement text and status.
- *  - `combos`: crafts that advance several open tasks at once. Since all matching tasks progress in parallel, sticking to
- *    one craft finishes them together; each combo shows the stopping point (the k quickest of its tasks) with the most
- *    points per hour, and the time the same tasks take one by one (each with its own best craft).
  *
  * Task completion and points come from `taskState` / `guildStatus` (src/engine/modifiers/guild.ts); nothing is
  * re-derived here. Rates come from `computeSkillRates` (rows are never recomputed).
@@ -144,24 +141,6 @@ export interface RowTaskAdvance {
   approx?: string;
 }
 
-/** One craft that advances several open tasks at once (see the module comment). */
-export interface CraftCombo {
-  rowId: string;
-  rowName: string;
-  rowIcon?: string;
-  /** Open, unblocked tasks this craft advances, quickest first; `hours` = time to finish with this craft alone. */
-  tasks: { taskId: string; name: string; tierName: string; points: number; hours: number }[];
-  /** Best stopping point: finishing the `count` quickest tasks gives `points` in `hours`. */
-  best: { count: number; points: number; hours: number; pointsPerHour: number };
-  /**
-   * Hours to finish the same `best.count` tasks one by one, each with its own best craft. Tiers of one chain share their
-   * counter, so per counter only the slowest tier counts.
-   */
-  separateHours: number;
-  /** 1 - best.hours / separateHours (0.3 = 30 % less time). */
-  saved: number;
-}
-
 export interface OtherTaskView {
   id: string;
   name: string;
@@ -270,8 +249,6 @@ export interface MasteryView {
   other: OtherTaskView[];
   /** ActionRate row id -> open tasks it advances. */
   rowTasks: Record<string, RowTaskAdvance[]>;
-  /** Crafts whose best stopping point finishes at least two tasks faster than one by one, most points per hour first. */
-  combos: CraftCombo[];
   notes: string[];
 }
 
@@ -861,7 +838,6 @@ export function computeMastery(rc: RateContext, skillId: string, opts: MasteryOp
 
   const openTasks = [...views.values()].filter((v) => v.status !== 'done' && v.target != null && (v.remaining ?? 0) > 0);
   const path = nextRank && opts.path !== false ? cheapestPath(nextRank.missing, chains, bankOnly, rows, rowTasks, views, player.bank.totals, rc) : null;
-  const combos = craftCombos(rows, rowTasks, views, bankOnly);
 
   return {
     skill: skillId,
@@ -880,57 +856,8 @@ export function computeMastery(rc: RateContext, skillId: string, opts: MasteryOp
     openTasks,
     other,
     rowTasks,
-    combos,
     notes,
   };
-}
-
-// ------------------------------------------------------------------------------------------------ combos
-
-/**
- * Crafts that finish several tasks together. Per unlocked row: its open, unblocked tasks sorted by time to finish with
- * this row; the best stopping point is the prefix (k quickest tasks) with the highest points per hour. In bank-only
- * mode a row needs inputs in the bank and only tasks the bank can finish with this row count.
- */
-function craftCombos(rows: readonly ActionRate[], rowTasks: Record<string, RowTaskAdvance[]>, views: Map<string, MasteryTaskView>, bankOnly: boolean): CraftCombo[] {
-  const out: CraftCombo[] = [];
-  for (const row of rows) {
-    const adv = rowTasks[row.actionId];
-    if (!row.unlocked || !adv || adv.length < 2 || !(row.actionsPerHour > 0)) continue;
-    if (bankOnly && !row.bank.canMake) continue;
-    const tasks = adv
-      .filter((a) => {
-        const v = views.get(a.taskId);
-        if (!v || v.blocked || v.status === 'done') return false;
-        return !bankOnly || a.actionsToFinish <= row.bank.actionsPossible + 1e-9;
-      })
-      .map((a) => ({ taskId: a.taskId, name: a.name, tierName: views.get(a.taskId)!.tierName, points: a.points, hours: a.actionsToFinish / row.actionsPerHour }))
-      .filter((t) => Number.isFinite(t.hours) && t.points > 0)
-      .sort((a, b) => a.hours - b.hours);
-    if (tasks.length < 2) continue;
-    let pts = 0;
-    let best: CraftCombo['best'] | null = null;
-    tasks.forEach((t, i) => {
-      pts += t.points;
-      const pph = t.hours > 0 ? pts / t.hours : Infinity;
-      if (!best || pph > best.pointsPerHour) best = { count: i + 1, points: pts, hours: t.hours, pointsPerHour: pph };
-    });
-    const b = best as CraftCombo['best'] | null;
-    if (!b || b.count < 2 || !Number.isFinite(b.pointsPerHour)) continue;
-    // One by one: each counter (tiers of a chain with the same goal key share one) with its own best craft.
-    const perCounter = new Map<string, number>();
-    for (const t of tasks.slice(0, b.count)) {
-      const v = views.get(t.taskId)!;
-      const h = v.estimate && !v.estimate.locked ? v.estimate.hoursToFinish : t.hours;
-      const key = v.goalKey ?? t.taskId;
-      perCounter.set(key, Math.max(perCounter.get(key) ?? 0, h));
-    }
-    const separateHours = [...perCounter.values()].reduce((x, y) => x + y, 0);
-    const saved = separateHours > 0 ? 1 - b.hours / separateHours : 0;
-    if (!(saved > 0.01)) continue;
-    out.push({ rowId: row.actionId, rowName: row.name, ...(row.icon ? { rowIcon: row.icon } : {}), tasks, best: b, separateHours, saved });
-  }
-  return out.sort((a, b) => b.best.pointsPerHour - a.best.pointsPerHour);
 }
 
 // ------------------------------------------------------------------------------------------------ cheapest path

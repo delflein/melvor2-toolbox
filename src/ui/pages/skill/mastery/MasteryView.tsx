@@ -1,4 +1,4 @@
-import type { CheapestPath, CraftCombo, MasteryTaskView, MasteryView as View, TaskEstimate, TimeSpread } from '../../../../engine/mastery.ts';
+import type { CheapestPath, MasteryTaskView, MasteryView as View, TaskEstimate, TimeSpread } from '../../../../engine/mastery.ts';
 import { Bar, Empty, Expander, ItemLabel, Segmented, Stat, Toggle } from '../../../components/kit.tsx';
 import { fmtHours, fmtNum, fmtPct } from '../../../format.ts';
 import { chainRows, SORT_OPTIONS, type ChainRow, type MasterySort } from './logic.ts';
@@ -146,55 +146,6 @@ function ActionLabel(props: { est: TaskEstimate; alsoAdvances?: number }) {
   );
 }
 
-/** One craft that finishes several tasks together, with the tasks it finishes by its best stopping point. */
-function ComboRow(props: { c: CraftCombo; skill: string }) {
-  const { c } = props;
-  return (
-    <Expander
-      stateKey={`skill:${props.skill}:mastery:combo:${c.rowId}`}
-      summary={
-        <span class="mastery-combo">
-          <ItemLabel name={c.rowName} icon={c.rowIcon} />
-          <span class="muted">{c.best.count} tasks in {hrs(c.best.hours)}</span>
-          <span class="num">{fmtNum(c.best.points)} pts</span>
-          <span class="num">{pph(c.best.pointsPerHour)}</span>
-          <span class="num pos" title={`One by one: ${hrs(c.separateHours)}`}>{fmtPct(c.saved, 0)} less time</span>
-        </span>
-      }
-    >
-      <div class="mastery-tiers">
-        {c.tasks.map((t, i) => (
-          <div class={`mastery-tier${i < c.best.count ? '' : ' muted'}`} key={t.taskId}>
-            <span class="muted">{t.tierName}</span>
-            <span>{t.name}</span>
-            <span class="num">{hrs(t.hours)}</span>
-            <span class="num">{fmtNum(t.points)} pts</span>
-            <span class="num muted">{i < c.best.count ? '' : 'later'}</span>
-          </div>
-        ))}
-      </div>
-    </Expander>
-  );
-}
-
-function Combos(props: { view: View }) {
-  const { combos } = props.view;
-  if (combos.length === 0) return null;
-  const top = combos.slice(0, 3);
-  const rest = combos.slice(3);
-  return (
-    <div class="mastery-section mastery-combos">
-      <h3>One craft, several tasks</h3>
-      {top.map((c) => <ComboRow key={c.rowId} c={c} skill={props.view.skill} />)}
-      {rest.length > 0 && (
-        <Expander stateKey={`skill:${props.view.skill}:mastery:combos-more`} summary={<span class="muted">{rest.length} more craft{rest.length > 1 ? 's' : ''}</span>}>
-          {rest.map((c) => <ComboRow key={c.rowId} c={c} skill={props.view.skill} />)}
-        </Expander>
-      )}
-    </div>
-  );
-}
-
 type AlsoTask = View['rowTasks'][string][number] & { hours: number };
 
 /** One entry per other chain: its quickest open tier (the others share its counter or follow it), quickest first. */
@@ -293,7 +244,6 @@ export function MasteryContent(props: MasteryViewProps) {
       {view.bankOnly && rows.length > 0 && rows.every((r) => r.infeasible) && (
         <p class="muted">Your bank can't finish any task. Times below assume the resources were there.</p>
       )}
-      <Combos view={view} />
       <div class="mastery-list">
         {rows.length === 0 && <Empty>No chain has a next task with a time estimate.</Empty>}
         {rows.map((r) => <Row key={r.chain.id} r={r} open={props.openChains?.includes(r.chain.id)} itemName={props.itemName} rowTasks={view.rowTasks} tierNames={tierNames} chainOf={chainOf} stateKey={`skill:${view.skill}:mastery:chain:${r.chain.id}`} />)}

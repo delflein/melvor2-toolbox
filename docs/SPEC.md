@@ -67,7 +67,6 @@ Mechanics: per-skill pool of guild points from tasks ("Complete N crafts" of a c
 - Sort by: fastest to finish · points per hour · closest to done. Bank-only toggle (may yield no feasible tasks — then still show the most effective ones if resources were available).
 - Each task names its best craft; the craft detail lists **every task that craft advances**.
 - Non-craft tasks ("Unlock Andy") in a separate section, no ETA.
-- **One craft, several tasks**: every matching task progresses at once, so crafts that advance several open tasks are listed with the tasks they finish together (best stopping point by points per hour), the time, and how much less time that takes than doing the same tasks one by one with their own best crafts. Each task row notes how many other chains its craft also advances.
 
 ### Improve tab
 - **Bonus breakdown**: where speed/XP/doubling/preservation come from (tools, gear, mastery, astrology, pets, shop…).
