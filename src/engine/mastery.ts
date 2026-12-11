@@ -203,6 +203,8 @@ export interface PathStep {
   rowId: string;
   /** Random drop (finish time varies a lot). */
   random?: boolean;
+  /** Simulated finish time on its action (random drops only). */
+  spread?: TimeSpread;
 }
 
 /** 10 / 50 / 90 % quantiles and the mean of a simulated duration, in hours. */
@@ -1157,7 +1159,10 @@ function cheapestPath(
   let spread: TimeSpread | undefined;
   if (built.some((b) => b.tasks.some((t) => t.random))) {
     const sim = simulatePlan(built.map((b) => ({ aph: b.aph, tasks: b.tasks })));
-    legs.forEach((l, k) => { if (l.steps.some((s) => s.random)) l.spread = sim.legs[k]; });
+    legs.forEach((l, k) => {
+      if (l.steps.some((s) => s.random)) l.spread = sim.legs[k];
+      l.steps.forEach((st, j) => { const t = sim.tasks[k]![j]; if (t) st.spread = t; });
+    });
     spread = sim.total;
   }
   const steps = legs.flatMap((l) => l.steps);
@@ -1227,34 +1232,50 @@ export interface SimTask { hours: number; random: boolean; remaining: number; ch
  * action (negative binomial); tiers sharing a counter are drawn cumulatively (the bigger tier waits for the further
  * drops only). Drops of different items are taken as independent. Other tasks take their expected time.
  */
-export function simulatePlan(legs: { aph: number; tasks: SimTask[] }[], runs = SIM_RUNS): { total: TimeSpread; legs: TimeSpread[] } {
+export function simulatePlan(
+  legs: { aph: number; tasks: SimTask[] }[],
+  runs = SIM_RUNS,
+): { total: TimeSpread; legs: TimeSpread[]; tasks: (TimeSpread | undefined)[][] } {
   const r = rng(0x5eed);
   const prepared = legs.map((l) => {
     const fixed = Math.max(0, ...l.tasks.filter((t) => !t.random).map((t) => t.hours));
-    const groups = new Map<string, { chance: number; drops: number[] }>();
-    for (const t of l.tasks) {
-      if (!t.random) continue;
-      const g = groups.get(t.counter) ?? { chance: t.chance, drops: [] };
-      g.drops.push(Math.max(1, Math.ceil((t.remaining - EPS) / Math.max(EPS, t.qty))));
+    const groups = new Map<string, { chance: number; tasks: { j: number; drops: number }[] }>();
+    l.tasks.forEach((t, j) => {
+      if (!t.random) return;
+      const g = groups.get(t.counter) ?? { chance: t.chance, tasks: [] };
+      g.tasks.push({ j, drops: Math.max(1, Math.ceil((t.remaining - EPS) / Math.max(EPS, t.qty))) });
       groups.set(t.counter, g);
-    }
-    // per counter: the largest target, drawn as increments over the smaller ones (only the largest matters for the max)
-    const counters = [...groups.values()].map((g) => ({ chance: g.chance, drops: Math.max(...g.drops) }));
+    });
+    // per counter: tiers in order of drops needed; each further tier waits for the extra drops only
+    const counters = [...groups.values()].map((g) => ({ chance: g.chance, tasks: g.tasks.sort((a, b) => a.drops - b.drops) }));
     return { aph: l.aph, fixed, counters };
   });
   const per: number[][] = legs.map(() => []);
+  const perTask: number[][][] = legs.map((l) => l.tasks.map(() => []));
   const total: number[] = [];
   for (let k = 0; k < runs; k++) {
     let sum = 0;
     prepared.forEach((l, i) => {
       let h = l.fixed;
-      for (const c of l.counters) h = Math.max(h, actionsForDrops(c.drops, c.chance, r) / l.aph);
+      for (const c of l.counters) {
+        let actions = 0, drawn = 0;
+        for (const t of c.tasks) {
+          actions += actionsForDrops(t.drops - drawn, c.chance, r);
+          drawn = t.drops;
+          perTask[i]![t.j]!.push(actions / l.aph);
+        }
+        h = Math.max(h, actions / l.aph);
+      }
       per[i]!.push(h);
       sum += h;
     });
     total.push(sum);
   }
-  return { total: quantiles(total), legs: per.map(quantiles) };
+  return {
+    total: quantiles(total),
+    legs: per.map(quantiles),
+    tasks: perTask.map((ts) => ts.map((xs) => (xs.length ? quantiles(xs) : undefined))),
+  };
 }
 
 /** Non-empty when all tiers have the same goal (except target), i.e. they share one progress counter. */

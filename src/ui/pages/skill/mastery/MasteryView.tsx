@@ -45,7 +45,7 @@ function PathTable(props: { path: CheapestPath }) {
               <td>{s.name}</td>
               <td class="num muted">{fmtNum(s.points)} pts</td>
               <td class="num muted">
-                {s.hours < l.hours - 1e-9 ? `done at ${s.random ? '~' : ''}${hrs(s.hours)}` : 'last'}
+                {s.spread ? <>done at ~{hrs(s.spread.mean)}<div class="mastery-range">{range(s.spread)}</div></> : `done at ${hrs(s.hours)}`}
               </td>
             </tr>
           )),

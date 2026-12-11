@@ -267,6 +267,17 @@ describe('drop simulation', () => {
     // tiers 1 and 3 on one counter: same as tier 3 alone (independent draws would push the max up)
     const tiers = simulatePlan([{ aph: 100, tasks: [task({ chance: 0.01, remaining: 1, random: true }), task({ chance: 0.01, remaining: 3, random: true })] }]).total;
     const alone = simulatePlan([{ aph: 100, tasks: [task({ chance: 0.01, remaining: 3, random: true })] }]).total;
-    expect(tiers).toEqual(alone);
+    expect(tiers.mean).toBeGreaterThan(alone.mean * 0.95);
+    expect(tiers.mean).toBeLessThan(alone.mean * 1.05);
+  });
+
+  it('gives each random task its own finish time; a higher tier on one counter is never sooner', () => {
+    const sim = simulatePlan([{ aph: 100, tasks: [task({ chance: 0.01, remaining: 1, random: true }), task({ chance: 0.01, remaining: 3, random: true }), task({ remaining: 50, hours: 0.5 })] }]);
+    const [one, three, fixed] = sim.tasks[0]!;
+    expect(fixed).toBeUndefined();
+    expect(one!.mean).toBeCloseTo(1, 0); // 1 drop at 1 % = 100 actions
+    expect(three!.mean).toBeCloseTo(3, 0);
+    expect(three!.p10).toBeGreaterThan(one!.p10);
+    expect(sim.legs[0]!.mean).toBeGreaterThanOrEqual(three!.mean - 1e-9);
   });
 });
