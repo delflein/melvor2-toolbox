@@ -142,7 +142,7 @@ function StealthSection(props: { t: TargetLoot }) {
     })
     .sort((a, b) => Number(!!b.ready) - Number(!!a.ready) || b.value - a.value);
   return (
-    <section class="loot-section">
+    <section class="loot-section loot-wide">
       <h4>Stealth</h4>
       <table class="skillpage-kv">
         <tbody>

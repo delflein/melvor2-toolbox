@@ -413,6 +413,14 @@ export interface LuckResult {
   percentile: number;
   /** P(X >= actual): the share with at least this many. */
   atLeast: number;
+  /**
+   * Shares of players with fewer, exactly as many and more drops after the same number of successful steals. With small
+   * counts the tie share is large (0 drops of a rare item is the most common result), so the three are shown instead of
+   * a single percentile.
+   */
+  fewer: number;
+  same: number;
+  more: number;
   /** About 60 points of the distribution around the mean (x = number of drops, p = probability of exactly x), for an SVG. */
   curve: { x: number; p: number }[];
 }
@@ -447,5 +455,10 @@ export function luck(expectedPerSuccess: number, successes: number, actual: numb
       : binomialPmf(n, p, x);
     curve.push({ x, p: px });
   }
-  return { mean, sd, percentile, atLeast: Math.min(1, Math.max(0, atLeast)), curve };
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  const upTo = cdf(a);
+  // Share of players with fewer / exactly as many / more drops after the same number of successful steals.
+  const fewer = clamp(below);
+  const more = clamp(1 - upTo);
+  return { mean, sd, percentile, atLeast: clamp(atLeast), fewer, same: clamp(1 - fewer - more), more, curve };
 }

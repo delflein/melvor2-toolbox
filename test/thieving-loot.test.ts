@@ -157,6 +157,18 @@ describe('survival chain (hand-computed)', () => {
 });
 
 describe('luck', () => {
+  it('fewer / same / more: 0 drops of a rare item ties with everyone else who has none', () => {
+    const p = 0.78 / 234;
+    const l = luck(p, 234, 0);
+    expect(l.fewer).toBe(0);
+    expect(l.same).toBeCloseTo((1 - p) ** 234, 12);
+    expect(l.more).toBeCloseTo(1 - (1 - p) ** 234, 12);
+    expect(l.fewer + l.same + l.more).toBeCloseTo(1, 12);
+    const m = luck(0.5, 4, 2); // 1/16, 4/16, 6/16, 4/16, 1/16
+    expect(m.fewer).toBeCloseTo(5 / 16, 12);
+    expect(m.same).toBeCloseTo(6 / 16, 12);
+    expect(m.more).toBeCloseTo(5 / 16, 12);
+  });
   it('matches the exact binomial', () => {
     const l = luck(0.5, 4, 2);
     expect(l.mean).toBe(2);

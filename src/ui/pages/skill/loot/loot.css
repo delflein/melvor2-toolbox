@@ -27,3 +27,16 @@
 .loot-detail-row > td { padding: 0 0 12px; }
 .loot-detail-wrap { width: 0; min-width: 100%; overflow-x: auto; box-sizing: border-box; }
 .loot-detail-row .loot-detail { border-radius: 0 0 6px 6px; }
+/* Luck: share of players with fewer / same / more drops. */
+.loot-stand-cell { white-space: nowrap; }
+.loot-stand { display: inline-flex; width: 110px; height: 8px; border-radius: 4px; overflow: hidden; vertical-align: middle; background: var(--panel-2); margin-right: 8px; }
+.loot-stand > span { display: block; height: 100%; }
+.loot-stand-fewer { background: var(--ok); opacity: .75; }
+.loot-stand-same { background: var(--accent); }
+.loot-stand-more { background: var(--muted); opacity: .45; }
+.loot-stand-text { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The Improve tab's missing-source table has a fixed minimum width and no wrapping; inside the loot detail it must fit its column. */
+.loot-detail table.improve-kv { min-width: 0; width: 100%; margin-left: 0; }
+.loot-detail table.improve-kv td { white-space: normal; padding-right: 10px; }
+.loot-detail table.improve-kv td.num { white-space: nowrap; }
+.loot-wide { grid-column: 1 / -1; }
