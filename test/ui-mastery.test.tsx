@@ -103,9 +103,11 @@ describe.skipIf(!fixturesAvailable())('cheapest path render', async () => {
       clean(html);
       for (const l of path.legs) expect(html).toContain(esc(l.rowName));
       expect(html.match(/class="mastery-leg"/g)?.length).toBe(path.legs.length);
+      expect(html.includes('mastery-path-total')).toBe(path.legs.length > 1);
       if (path.spread) {
-        expect(html).toContain('8 in 10: ');
-        expect(html).toContain('class="mastery-range"');
+        expect(html).toContain('8 of 10 simulated runs take ');
+        expect(html).not.toContain('8 in 10');
+        expect(html).not.toContain('done at');
       }
       expect(html).not.toContain('simulated runs of this plan');
     });

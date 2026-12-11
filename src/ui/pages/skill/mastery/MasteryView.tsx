@@ -16,8 +16,16 @@ function progressText(t: MasteryTaskView): string {
   return t.target != null ? `${fmtNum(t.progress ?? 0)} / ${fmtNum(t.target)}` : '—';
 }
 
-/** "8 in 10: 15 min – 1 h 29 min" (drops are random; the middle 8 in 10 simulated runs). */
-const range = (s: TimeSpread) => `8 in 10: ${hrs(s.p10)} – ${hrs(s.p90)}`;
+/** Average time; for random drops the usual range is in the tooltip. */
+function PathTime(props: { spread?: TimeSpread | undefined; hours: number }) {
+  const sp = props.spread;
+  if (!sp) return <>{hrs(props.hours)}</>;
+  return (
+    <span class="mastery-tip" title={`Average. 8 of 10 simulated runs take ${hrs(sp.p10)} – ${hrs(sp.p90)}.`}>
+      ~{hrs(sp.mean)}
+    </span>
+  );
+}
 
 function PathTable(props: { path: CheapestPath }) {
   const p = props.path;
@@ -28,10 +36,7 @@ function PathTable(props: { path: CheapestPath }) {
           <tr key={l.rowId} class="mastery-leg">
             <th><ItemLabel name={l.rowName} icon={l.rowIcon} /></th>
             <th class="num">{fmtNum(l.points)} pts</th>
-            <th class="num" title={l.spread ? `Average over simulated runs (drops are random; a leg lasts until its last task is done). At average drop rates the last task alone: ${hrs(l.hours)}.` : undefined}>
-              {hrs(l.spread ? l.spread.mean : l.hours)}
-              {l.spread && <div class="mastery-range">{range(l.spread)}</div>}
-            </th>
+            <th class="num"><PathTime spread={l.spread} hours={l.hours} /></th>
           </tr>,
           ...(l.bankShort ? [
             <tr key={`${l.rowId}:bank`} class="mastery-leg-task">
@@ -44,20 +49,17 @@ function PathTable(props: { path: CheapestPath }) {
             <tr key={`${l.rowId}:${s.taskId}`} class="mastery-leg-task">
               <td>{s.name}</td>
               <td class="num muted">{fmtNum(s.points)} pts</td>
-              <td class="num muted">
-                {s.spread ? <>done at ~{hrs(s.spread.mean)}<div class="mastery-range">{range(s.spread)}</div></> : `done at ${hrs(s.hours)}`}
-              </td>
+              <td class="num muted"><PathTime spread={s.spread} hours={s.hours} /></td>
             </tr>
           )),
         ])}
-        <tr class="mastery-path-total">
-          <th>Total</th>
-          <th class="num">{fmtNum(p.points)} pts</th>
-          <th class="num">
-            ≈ {hrs(p.spread ? p.spread.mean : p.totalHours)}
-            {p.spread && <div class="mastery-range">{range(p.spread)}</div>}
-          </th>
-        </tr>
+        {p.legs.length > 1 && (
+          <tr class="mastery-path-total">
+            <th>Total</th>
+            <th class="num">{fmtNum(p.points)} pts</th>
+            <th class="num"><PathTime spread={p.spread} hours={p.totalHours} /></th>
+          </tr>
+        )}
       </tbody>
     </table>
   );
