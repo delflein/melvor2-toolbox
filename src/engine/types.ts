@@ -74,6 +74,23 @@ export interface BankCoverage {
   stopsAfterMs?: number;
 }
 
+/** One way to do an action when the player can choose (hunting: a trap item, or trapless). */
+export interface ActionMethod {
+  /** Trap item id, or 'trapless'. */
+  id: string;
+  label: string;
+  /** The trap item; absent for trapless. */
+  item?: ItemId;
+  /** Usable now: requirements met, or the trap is owned / craftable / buyable. */
+  available: boolean;
+  /** Usable without making anything first: the trap is in the bank, or nothing is needed. */
+  owned: boolean;
+  /** What it takes, met or not, e.g. "Hunting level 66, Strength level 56". */
+  requirement?: string;
+  /** The action done this way (its own `methods` is not set). */
+  rate: ActionRate;
+}
+
 export interface ActionRate {
   skill: SkillId;
   /** Recipe / target id (artisan recipe, tree, rock, fishing spot, thieving target, ...). */
@@ -124,6 +141,13 @@ export interface ActionRate {
 
   /** Based on the player's current bank. */
   bank: BankCoverage;
+
+  /** Every way to do this action, when there is a choice. The row itself is the usable one with the most XP/h (see pickMethod). */
+  methods?: ActionMethod[];
+  /** Which of `methods` this row's numbers are for. */
+  method?: { id: string; label: string };
+  /** Hunting: the journal level of the animal (its bonuses are part of the numbers). */
+  journal?: { level: number; maxLevel: number };
 
   /** Row detail: how the time / XP / outputs are computed. */
   breakdown: BreakdownLine[];

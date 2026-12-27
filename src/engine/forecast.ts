@@ -6,6 +6,7 @@ import type { ActiveActionState } from '../model/player.ts';
 import { xpForLevel, levelFromXp } from '../game/experience.ts';
 import { SKILL_LEVEL_CAP } from '../game/experience.ts';
 import { computeSkillRates } from './rates/index.ts';
+import { HUNTING, savedHuntingRate } from './rates/hunting.ts';
 import { HOUR_MS, itemName, sellValue, skillName, type RateContext } from './rates/common.ts';
 import type { ActionRate } from './types.ts';
 
@@ -144,7 +145,10 @@ export function forecastActions(rc: RateContext, opts: ForecastOptions = {}): Fo
   const actions = active.map((a) => {
     let sr = rates.get(a.skill);
     if (!sr) rates.set(a.skill, (sr = computeSkillRates(rc, a.skill)));
-    return forecastOne(rc, a, findRow(sr.rows, a), sr.unsupported, now, horizonMs);
+    const row = findRow(sr.rows, a);
+    // Hunting rows are the best trap; the running hunt uses the one selected in the game.
+    const running = a.skill === HUNTING && row ? savedHuntingRate(rc, row.actionId) ?? row : row;
+    return forecastOne(rc, a, running, sr.unsupported, now, horizonMs);
   });
   return { actions, emptyReason: null };
 }

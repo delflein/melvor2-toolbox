@@ -36,6 +36,7 @@ export function SkillPage(props: {
   initialSelected?: string | null;
   initialSort?: SortState;
   initialQuery?: string;
+  initialHunt?: boolean;
 }) {
   const { data, player } = useApp();
   const rc = useRateContext();
@@ -106,6 +107,7 @@ export function SkillPage(props: {
               initialBankOnly={props.initialBankOnly}
               initialSelected={props.initialSelected}
               initialSort={props.initialSort}
+              initialHunt={props.initialHunt}
               actionId={props.actionId}
               query={query}
               onQuery={setQuery}

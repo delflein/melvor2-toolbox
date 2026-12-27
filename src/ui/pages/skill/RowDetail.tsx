@@ -2,6 +2,7 @@
  * Expanded detail of one action row: key numbers on top, then three columns —
  * why these numbers (compact breakdown), items per craft / per hour, bank coverage + mastery tasks.
  */
+import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import type { ActionRate, BreakdownLine, ItemAmount } from '../../../engine/types.ts';
 import type { RateContext } from '../../../engine/rates/index.ts';
@@ -169,7 +170,7 @@ function MasteryTasks(props: { tasks: RowTaskAdvance[] }) {
 
 // ------------------------------------------------------------------ detail
 
-export function RowDetail(props: { rc: RateContext; skillId: string; row: ActionRate }) {
+export function RowDetail(props: { rc: RateContext; skillId: string; row: ActionRate; /** Skill-specific block above the columns. */ children?: ComponentChildren }) {
   const { rc, row } = props;
   const mastery = useMemo(() => computeMastery(rc, props.skillId, { path: false }), [rc, props.skillId]);
   const tasks: RowTaskAdvance[] = mastery?.rowTasks[row.actionId] ?? [];
@@ -199,6 +200,8 @@ export function RowDetail(props: { rc: RateContext; skillId: string; row: Action
           <Stat key={o.skill} label={`${o.skill.replace(/^.*:/, '')} XP / h`} value={fmtNum(o.xpPerHour, { compact: true })} />
         ))}
       </div>
+
+      {props.children}
 
       <div class="skillpage-detail-grid">
         <section>

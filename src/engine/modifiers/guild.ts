@@ -46,12 +46,16 @@ export interface GuildOptions {
   masteryPoints?: Record<string, number>;
 }
 
+/** Total journal XP an animal needs for a journal level. */
+export function huntingJournalXp(l: number): number {
+  return l <= 1 ? 0
+    : Math.floor((1 / 12) * (l * l - l + 100 * ((Math.pow(2, l / 3.5) - Math.pow(2, 1 / 7)) / (Math.pow(2, 1 / 7) - 1))));
+}
+
 /** Hunting journal level: HuntingAnimalExperienceTable, level cap 25. */
 export function huntingJournalLevel(xp: number): number {
-  const xpFor = (l: number) => l <= 1 ? 0
-    : Math.floor((1 / 12) * (l * l - l + 100 * ((Math.pow(2, l / 3.5) - Math.pow(2, 1 / 7)) / (Math.pow(2, 1 / 7) - 1))));
   let level = 1;
-  while (level < 25 && xpFor(level + 1) <= xp) level++;
+  while (level < 25 && huntingJournalXp(level + 1) <= xp) level++;
   return level;
 }
 

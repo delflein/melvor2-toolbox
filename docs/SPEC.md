@@ -60,6 +60,24 @@ Header: level + progress, mastery %. Tabs: **XP · Gold · Mastery · Improve**.
   substring). While a query is active the "unlocked + next 3 locked" limit is lifted: every matching row of the skill
   shows, locked ones dimmed with their level. Clearing the box restores the normal rows.
 
+### Hunting (interview 2026-12-22)
+- An animal can be hunted with several traps, or trapless once unlocked. Rows are **not** tied to what is selected in the
+  game: each animal is computed with the **best usable method** (XP tab by XP, Gold tab by gold). Usable = trapless
+  unlocked, or a trap that is owned, craftable or buyable. With the bank filter: only trapless or owned traps.
+- Extra columns: **Method** and **Journal** level. An animal without any usable trap shows as locked with what it needs.
+- Bait is left out of the rows (2-4 % XP); the detail says what it adds and costs.
+- Detail: table of **all methods** (XP/h, gold/h, catches/h, traps per catch, stock, requirement; not yet usable ones dimmed),
+  the rates at **journal level 25** and how long it takes to get there.
+- The dashboard forecast of a running hunt uses the method selected in the save.
+- Single items ("where do I get it, how fast") belong to the item page, which shows the hunting rate and its method.
+
+### Beastcrafting: hunting time (interview 2026-12-22)
+- Switch **Include hunting time** with a number of crafts (default 100): XP/h and gold/h over hunting + tanning + crafting.
+  Only Beastcrafting XP counts; hunting XP is listed in the detail. Excludes the bank filter and the other way round.
+- The bank is used first, the rest is hunted with the best usable method. Materials of one animal are hunted together.
+  Missing materials no animal gives (bars, gems) are listed but not timed. Recipes whose animal is still locked sort last.
+- Detail (always): each material with needed / from bank / missing, the animal it comes from and the time.
+
 ### Mastery tab (Mastery Guild)
 Mechanics: per-skill pool of guild points from tasks ("Complete N crafts" of a category, "Skip N crafting steps", "Unlock X"); tier chains Novice→Expert worth 1/2/3/5/8/12 pts; points reach ranks granting skill bonuses.
 - Header: **next rank + its bonus + cheapest path**: how long to stay on which action (tasks sharing an action finish together), ~total time; random item drops are simulated: the average is shown, the 10-90 % range is in the tooltip. One line per action, only the first one open; tiers of one task share a row (next tier, then the later targets).

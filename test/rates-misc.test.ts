@@ -6,6 +6,7 @@ import type { GameData } from '../src/data/types.ts';
 import type { PlayerState } from '../src/model/player.ts';
 import { decodeSaveBytes } from '../src/save/player.ts';
 import { computeSkillRates, createRateContext, type RateContext } from '../src/engine/rates/index.ts';
+import { savedHuntingRate } from '../src/engine/rates/hunting.ts';
 import { isActionDisplayed, expectedStepTicks, msToTicks, quantizeMs } from '../src/engine/rates/common.ts';
 import { expectedFortuneQuantity } from '../src/engine/rates/thieving.ts';
 import type { ActionRate, SkillRates } from '../src/engine/types.ts';
@@ -163,11 +164,12 @@ describe.skipIf(!existsSync(DATA_PATH))('misc skill rates (thieving, hunting, ag
           for (let n = sMin; n <= sMax; n++) fires += expectedStepTicks(n, skip) / (sMax - sMin + 1);
           fires += fails * (1 - s('TrappingReattemptChance')) * expectedStepTicks(sMin, skip);
           const expected = (1 + (1 - tr) + (1 - tr) ** 2) * survey + fires * (tMin + tMax) / 2 + attempts * (pMin + pMax) / 2;
-          const r = row(HUNTING, 'WildChicken');
+          const r = savedHuntingRate(rc, id)!;
           expect(r.timePerActionMs).toBeCloseTo(expected, 4);
           // 1 bait per attempt, trapless uses no trap
-          expect(r.inputsPerAction.map((i) => i.item)).toEqual(['MelvorBase:SeedBait']);
-          expect(r.inputsPerAction[0]!.quantity).toBeCloseTo(attempts, 6);
+          expect(r.inputsPerAction).toEqual([]);
+          const bait = r.consumablesPerAction!.find((i) => i.item === 'MelvorBase:SeedBait')!;
+          expect(bait.quantity).toBeCloseTo(attempts, 6);
           // Bone: 1 per catch (chance 1), stat percentage ~0.9 + 0.15 -> max(1, floor(...)) with doubling: between 1 and 2.1
           const bone = r.outputsPerAction.find((o) => o.item === 'MelvorBase:Bone')!;
           expect(bone.quantity).toBeGreaterThan(1);

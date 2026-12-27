@@ -14,6 +14,7 @@
 import { getBankIndex, buildSources, type ItemSource } from './bank.ts';
 import { GOLD, HOUR_MS, itemName, skillName, sellValue, type RateContext } from './rates/common.ts';
 import type { ActionRate } from './types.ts';
+import { HUNTING } from './rates/hunting.ts';
 
 export interface PathItem {
   item: string;
@@ -117,8 +118,8 @@ export function downstreamTree(rc: RateContext, itemId: string, options: TreeOpt
       if ((bi.usedBy.get(focus) ?? []).length) node.truncated = true;
       return node;
     }
-    for (const { row, quantity } of bi.usedBy.get(focus) ?? []) {
-      if (!(row.timePerActionMs > 0) || row.outputsPerAction.length === 0 || row.outputsPerAction.some((o) => o.item === focus)) continue;
+    for (const { row, quantity, optional } of bi.usedBy.get(focus) ?? []) {
+      if (optional || !(row.timePerActionMs > 0) || row.outputsPerAction.length === 0 || row.outputsPerAction.some((o) => o.item === focus)) continue;
       if (budget <= 0) { node.truncated = true; break; }
       budget--;
       nodes++;
@@ -203,10 +204,11 @@ export function upstreamTree(rc: RateContext, itemId: string, options: TreeOptio
     const cutBefore = cutSeen;
     cutSeen = false;
     const producers = bi.producedBy.get(item) ?? [];
-    const recipeRows = producers.filter(({ row }) => row.inputsPerAction.length > 0 && !row.inputsPerAction.some((i) => i.item === item));
+    // A hunt uses up traps but is gathering: it is listed with its rate, not as a recipe.
+    const recipeRows = producers.filter(({ row }) => row.skill !== HUNTING && row.inputsPerAction.length > 0 && !row.inputsPerAction.some((i) => i.item === item));
     const node: UpstreamNode = {
       ...itemInfo(rc, item), sellValue: sellValue(ix, item), owned: owned(rc, item), raw: false,
-      gatherSources: buildSources(rc, bi, item).filter((s) => !s.inputsPerAction), recipes: [],
+      gatherSources: buildSources(rc, bi, item).filter((s) => !s.inputsPerAction || s.skill === HUNTING), recipes: [],
     };
     if (recipeRows.length && depth >= maxDepth) node.truncated = true;
     else {

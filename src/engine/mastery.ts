@@ -29,6 +29,7 @@ import type { GameData, MasteryBonus, MasteryGoal, MasteryTask, ModifierValue } 
 import { allRecipeRows } from '../data/load.ts';
 import type { ActionRate } from './types.ts';
 import { computeSkillRates } from './rates/index.ts';
+import { pickMethod } from './rates/methods.ts';
 import { amountsGp, clamp01, expectedStepTicks, type RateContext } from './rates/common.ts';
 import { pointsForRank, taskState, type Tri } from './modifiers/guild.ts';
 import { expectedHitsPerCut } from './rates/woodcutting.ts';
@@ -666,7 +667,7 @@ export function computeMastery(rc: RateContext, skillId: string, opts: MasteryOp
   const bankOnly = !!opts.bankOnly;
 
   const rates = computeSkillRates(rc, skillId);
-  const rows = rates.rows;
+  const rows = bankOnly ? rates.rows.map((r) => pickMethod(r, 'xp', true)) : rates.rows;
   const env: Env = { rc, skill: skillId, statCache: new Map() };
   const catPoints = new Map(data.mastery.categories.map((c) => [c.id, c.basePoints]));
   const catName = new Map(data.mastery.categories.map((c) => [c.id, c.name ?? humanize(c.id)]));

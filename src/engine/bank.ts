@@ -13,6 +13,7 @@ import type { PlayerState } from '../model/player.ts';
 import { computeSkillRates, RATE_ENGINES } from './rates/index.ts';
 import { GOLD, HOUR_MS, isDisplayed, itemName, levelOf, sellValue, skillName, type RateContext } from './rates/common.ts';
 import type { ActionRate } from './types.ts';
+import { baitOf, HUNTING, huntingVariant } from './rates/hunting.ts';
 import { purchaseObtainable, strictRequirements } from './upgrades.ts';
 import { describeGoal } from './mastery.ts';
 import { taskState } from './modifiers/guild.ts';
@@ -126,6 +127,8 @@ export interface ItemSource {
   chance?: number;
   unlocked?: boolean;
   levelRequired?: number;
+  /** How the action is done when there is a choice (hunting: "Trapless", "Reinforced Net"). */
+  method?: string;
   /** Production rows: inputs consumed per action. */
   inputsPerAction?: { item: string; quantity: number }[];
   /** Shop: cost. */
@@ -208,7 +211,12 @@ export interface ItemDetailOptions {
 
 // ------------------------------------------------------------------ index
 
-interface RowRef { row: ActionRate; quantity: number }
+interface RowRef {
+  row: ActionRate;
+  quantity: number;
+  /** The item only helps (hunting bait): a use, but the output is not made from it. */
+  optional?: boolean;
+}
 export interface BankIndex {
   rows: ActionRate[];
   /** item -> rows that consume it. */
@@ -263,7 +271,16 @@ export function getBankIndex(rc: RateContext): BankIndex {
   const usedBy = new Map<string, RowRef[]>();
   const producedBy = new Map<string, RowRef[]>();
   for (const row of rows) {
-    for (const a of row.inputsPerAction) if (a.quantity > 0) push(usedBy, a.item, { row, quantity: a.quantity });
+    // Every trap an animal can be hunted with is a use of that trap, not just the one the row's numbers are for.
+    for (const r of row.methods?.map((m) => m.rate) ?? [row]) {
+      for (const a of r.inputsPerAction) if (a.quantity > 0) push(usedBy, a.item, { row: r, quantity: a.quantity });
+    }
+    const bait = row.skill === HUNTING ? baitOf(rc, row.actionId) : undefined;
+    if (bait) {
+      const r = huntingVariant(rc, row.actionId, { method: row.method?.id || null, bait: true });
+      const q = r?.consumablesPerAction?.find((c) => c.item === bait)?.quantity ?? 0;
+      if (r && q > 0) push(usedBy, bait, { row: r, quantity: q, optional: true });
+    }
     for (const a of row.outputsPerAction) if (a.quantity > 0) push(producedBy, a.item, { row, quantity: a.quantity });
   }
 
@@ -446,6 +463,7 @@ export function buildSources(rc: RateContext, bi: BankIndex, item: string): Item
     out.push({
       kind: row.skill === 'MelvorBase:Thieving' ? 'thieving' : 'action', name: `${skillName(rc.ix, row.skill)}: ${row.name}`, skill: row.skill, actionId: row.actionId,
       ratePerHour: quantity * row.actionsPerHour, quantityPer: quantity, unlocked: row.unlocked, levelRequired: row.levelRequired,
+      ...(row.method?.label ? { method: row.method.label } : {}),
       inputsPerAction: row.inputsPerAction.length ? row.inputsPerAction.map((i) => ({ item: i.item, quantity: i.quantity })) : undefined,
     });
   }
@@ -468,8 +486,8 @@ function buildProcessing(rc: RateContext, bi: BankIndex, item: string, opts: Req
   let budget = 30000;
 
   const recipesFor = (it: string): RowRef[] =>
-    (bi.usedBy.get(it) ?? []).filter(({ row }) =>
-      (row.unlocked || opts.includeLockedProcessing) && row.timePerActionMs > 0 && row.outputsPerAction.length > 0 && !row.outputsPerAction.some((o) => o.item === it));
+    (bi.usedBy.get(it) ?? []).filter(({ row, optional }) =>
+      !optional && (row.unlocked || opts.includeLockedProcessing) && row.timePerActionMs > 0 && row.outputsPerAction.length > 0 && !row.outputsPerAction.some((o) => o.item === it));
 
   const dfs = (focus: string, focusQty: number, holdings: Map<string, number>, path: Set<string>, steps: ProcessingStep[], otherGp: number, timeMs: number): void => {
     if (steps.length >= opts.maxDepth) return;

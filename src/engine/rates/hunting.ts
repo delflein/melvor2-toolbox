@@ -6,14 +6,24 @@
  * -> track (RequiredSteps timer fires, each may skip a step) -> trap attempt (TrappingSuccessChance; consumes the trap unless
  * preserved, and one bait). A failed attempt either repeats the trap attempt (TrappingReattemptChance) or needs
  * `min tracking steps` more tracking. Failed traps stack the trap item's fail bonuses until the animal is trapped.
+ *
+ * An animal can be hunted with any trap of its type, or (some animals) without a trap. The rows do not depend on what is
+ * selected in the game: every method is computed (`row.methods`), and the row itself is the usable one with the most XP/h,
+ * without bait. `huntingVariant` gives any other setup (bait, another journal level), `savedHuntingRate` the one selected
+ * in the save.
  */
-import type { HuntingAnimal } from '../../data/types.ts';
-import type { ActionRate, BreakdownLine, ItemAmount, SkillRates, StatTotal } from '../types.ts';
-import { huntingJournalLevel, ModifierEngine, type QueryContext, type ModifierSource } from '../modifiers.ts';
+import type { Bonuses, HuntingAnimal } from '../../data/types.ts';
+import type { ActionMethod, ActionRate, BreakdownLine, ItemAmount, SkillRates, StatTotal } from '../types.ts';
+import { huntingJournalLevel, huntingJournalXp, ModifierEngine, obj, runtimeObjectId, type QueryContext, type ModifierSource } from '../modifiers.ts';
 import {
-  expectedStepTicks, finishRow, fmtMs, fmtPct, itemName, quantizeMs, requirementsStatus, type RateContext,
+  expectedStepTicks, finishRow, fmtMs, fmtPct, HOUR_MS, isActionDisplayed, isDisplayed, itemName, quantizeMs, requirementsStatus, requirementStatus,
+  type ConsumableUse, type RateContext,
 } from './common.ts';
+import { bestMethod } from './methods.ts';
 
+export const HUNTING = 'MelvorBase:Hunting';
+export const TRAPLESS = 'trapless';
+export const JOURNAL_MAX_LEVEL = 25;
 const H = 'MelvorBase:HuntingAction';
 const XP = 'MelvorBase:Experience';
 
@@ -21,6 +31,17 @@ interface AnimalState { selectedTrap: string | null; useBait: boolean; trapFailC
 interface HuntingExtras {
   action?: { animals?: Record<string, AnimalState> };
   journal?: { entries: Record<string, { isDiscovered: boolean; xp: number }> };
+}
+type JournalBonus = { id: string; unlockLevel: number; journalModifierTemplate?: Bonuses };
+type Reqs = Parameters<typeof requirementsStatus>[1];
+
+/** How an animal is hunted. */
+export interface HuntSetup {
+  /** Trap item id, or TRAPLESS. Null: no trap chosen (no trap bonuses, no cost). */
+  method: string | null;
+  bait: boolean;
+  /** Journal level of the animal (1..25). */
+  level: number;
 }
 
 const clamp = (x: number, lo = 0, hi = 1): number => Math.min(hi, Math.max(lo, x));
@@ -30,11 +51,15 @@ function meanInterval(min: number, max: number): number {
   return min === max ? quantizeMs(min) : (min + max) / 2;
 }
 
+const catchCache = new Map<string, number>();
 /**
- * E[max(1, floor(f(P)))] style helper: expected stat percentage multiplier of a catch is the mean of two independent uniforms
- * U[0.5 + l, 1.3 + l] (size and weight, l = journal level / 100). Returns a quadrature of g over that distribution.
+ * Expected items of one product per catch: E[max(1, floor(max(1, q * pct) * mult))], pct = mean of two independent uniforms
+ * U[0.5 + l, 1.3 + l] (size and weight, l = journal level / 100). `mult` = 1, 2 (doubled or rare species) or 4 (both).
  */
-function overStatPercentage(level: number, g: (pct: number) => number): number {
+function catchQuantity(level: number, q: number, mult: number): number {
+  const key = `${level}|${q}|${mult}`;
+  const hit = catchCache.get(key);
+  if (hit !== undefined) return hit;
   const n = 24;
   const lo = 0.5 + level / 100, width = 0.8;
   let sum = 0;
@@ -42,183 +67,376 @@ function overStatPercentage(level: number, g: (pct: number) => number): number {
     for (let j = 0; j < n; j++) {
       const a = lo + ((i + 0.5) / n) * width;
       const b = lo + ((j + 0.5) / n) * width;
-      sum += g((a + b) / 2);
+      sum += Math.max(1, Math.floor(Math.max(1, (q * (a + b)) / 2) * mult));
     }
   }
-  return sum / (n * n);
+  const out = sum / (n * n);
+  catchCache.set(key, out);
+  return out;
+}
+
+// ------------------------------------------------------------------ traps of each type and how to get them
+
+const trapCache = new WeakMap<RateContext['data'], Map<string, string[]>>();
+/** Trap items per trap type, in game order. */
+function trapsByType(rc: RateContext): Map<string, string[]> {
+  let m = trapCache.get(rc.data);
+  if (!m) {
+    m = new Map();
+    for (const it of rc.data.items) {
+      const type = it.capabilities?.huntingTrap?.trapType;
+      if (!type) continue;
+      const list = m.get(type);
+      if (list) list.push(it.id); else m.set(type, [it.id]);
+    }
+    trapCache.set(rc.data, m);
+  }
+  return m;
+}
+
+interface MethodAccess { available: boolean; owned: boolean; requirement?: string; order: number }
+
+const labelsOf = (rc: RateContext, reqs: Reqs): string =>
+  (reqs ?? []).map((r) => requirementStatus(rc, r as { type: string }).label).join(', ');
+
+/** Can the player use this trap: in the bank, craftable or buyable. Null when it cannot be obtained at all (unused item, quest over). */
+function trapAccess(rc: RateContext, trap: string): MethodAccess | null {
+  const owned = (rc.player.bank.totals[trap] ?? 0) > 0;
+  let requirement: string | undefined;
+  let order = Infinity;
+  let available = owned;
+  for (const r of rc.data.recipes.artisan) {
+    if (!r.skill || !(r.products ?? []).some((p) => p.item === trap) || !isActionDisplayed(rc, r.skill, r.id)) continue;
+    const st = requirementsStatus(rc, r.requirements);
+    if (st.unlocked) available = true;
+    if (st.levelRequired < order) { order = st.levelRequired; requirement = labelsOf(rc, r.requirements); }
+  }
+  for (const p of rc.data.shop.purchases) {
+    if (!(p.provides?.items ?? []).some((i) => i.item === trap) || !isDisplayed(rc, p)) continue;
+    if (requirementsStatus(rc, p.requirements).unlocked) available = true;
+    requirement ??= labelsOf(rc, p.requirements) || undefined;
+  }
+  if (!owned && requirement === undefined && !available) return null;
+  return { available, owned, requirement, order };
+}
+
+// ------------------------------------------------------------------ one animal, one setup
+
+/** Bonuses that depend on the setup: journal levels up to `level`, the trap or trapless bonus, bait. */
+function setupSources(rc: RateContext, a: HuntingAnimal, set: HuntSetup): ModifierSource[] {
+  const extraObjects = [obj('Runtime', runtimeObjectId('hunting', a.id))];
+  const out: ModifierSource[] = [];
+  const add = (id: string, label: string, values: Bonuses | undefined): void => {
+    if (values?.length) out.push({ id, kind: 'hunting', label, values, multiplier: 1, extraObjects });
+  };
+  for (const b of rc.data.recipes.hunting.journalBonuses as unknown as JournalBonus[]) {
+    if (b.unlockLevel <= set.level) add(`journal:${b.id}`, `Journal level ${b.unlockLevel}`, b.journalModifierTemplate);
+  }
+  if (set.method === TRAPLESS) add('trapless', 'Trapless', a.traplessBonuses);
+  else if (set.method) add('trap', itemName(rc.ix, set.method), rc.ix.items.get(set.method)?.capabilities?.huntingTrap?.trapBonuses);
+  if (set.bait && a.preferredBait) add('bait', itemName(rc.ix, a.preferredBait), a.baitModifierTemplate);
+  return out;
+}
+
+const addStats = (a: StatTotal, b: StatTotal): StatTotal => ({ ...a, total: a.total + b.total, sources: [...a.sources, ...b.sources] });
+
+interface AnimalEnv {
+  rc: RateContext;
+  a: HuntingAnimal;
+  ctx: QueryContext;
+  /** Stats without anything bound to this animal (journal, trap, bait). */
+  shared: (name: string) => StatTotal;
+  level: number;
+  discovered: boolean;
+  surveyBase: number;
+  species: Map<string, { extraProducts?: { item: string; quantity: number; chance: number }[] }>;
+}
+
+function animalEnv(rc: RateContext, a: HuntingAnimal): AnimalEnv {
+  const ex = (rc.player.skillExtras[HUNTING] ?? {}) as HuntingExtras;
+  const journal = ex.journal?.entries?.[a.id];
+  const ctx = rc.engine.ctx('HuntingAction', { skill: HUNTING, animal: a.id });
+  // Everything set per animal is bound to its runtime object: leaving that object out drops what is selected in the save.
+  const runtime = obj('Runtime', runtimeObjectId('hunting', a.id));
+  const bare: QueryContext = { objects: new Set([...ctx.objects].filter((o) => o !== runtime)) };
+  const memo = new Map<string, StatTotal>();
+  const loc = rc.data.recipes.hunting.locations.find((l) => l.id === a.location) as { baseSurveyInterval?: number } | undefined;
+  return {
+    rc, a, ctx,
+    shared: (name) => {
+      let hit = memo.get(name);
+      if (!hit) memo.set(name, (hit = rc.engine.stat({ type: H, name }, bare)));
+      return hit;
+    },
+    level: huntingJournalLevel(journal?.xp ?? 0),
+    discovered: journal?.isDiscovered ?? true,
+    surveyBase: loc?.baseSurveyInterval ?? 0,
+    species: new Map(rc.data.recipes.hunting.species.map((s) => [s.id, s as never])),
+  };
+}
+
+interface Cycle {
+  s: (name: string) => StatTotal;
+  timeMs: number;
+  /** Tracking timer fires per catch (each gives journal XP). */
+  trackFires: number;
+  attempts: number;
+  fails: number;
+  surveyTries: number;
+  surveyInterval: number;
+  trackSuccess: number;
+  trackMin: number; trackMax: number; trapMin: number; trapMax: number;
+  stepsMin: number; stepsMax: number;
+  skipStep: number;
+  reattempt: number;
+  firstSuccess: number;
+  /** False when no attempt can ever succeed. */
+  possible: boolean;
+  /** Change of the doubling chance per failed trap. */
+  failDoubling: number;
+}
+
+/** Expected timing of one catch. */
+function huntCycle(env: AnimalEnv, set: HuntSetup): Cycle {
+  const { rc, a, ctx } = env;
+  const own = new ModifierEngine(rc.data, setupSources(rc, a, set));
+  const memo = new Map<string, StatTotal>();
+  const s = (name: string): StatTotal => {
+    let hit = memo.get(name);
+    if (!hit) memo.set(name, (hit = addStats(env.shared(name), own.stat({ type: H, name }, ctx))));
+    return hit;
+  };
+  const flatTrack = s('FlatTrackingInterval'), pctTrack = s('PercentTrackingInterval');
+  const flatTrap = s('FlatTrappingInterval'), pctTrap = s('PercentTrappingInterval');
+  const modI = (base: number, flat: number, pct: number): number => Math.floor((base + flat) * (1 + pct));
+  const trackMin = modI(a.baseMinTrackInterval, s('FlatMinTrackingInterval').total + flatTrack.total, s('PercentMinTrackingInterval').total + pctTrack.total);
+  const trackMax = Math.max(trackMin, modI(a.baseMaxTrackInterval, s('FlatMaxTrackingInterval').total + flatTrack.total, s('PercentMaxTrackingInterval').total + pctTrack.total));
+  const trapMin = modI(a.baseMinTrapInterval, s('FlatMinTrappingInterval').total + flatTrap.total, s('PercentMinTrappingInterval').total + pctTrap.total);
+  const trapMax = Math.max(trapMin, modI(a.baseMaxTrapInterval, s('FlatMaxTrappingInterval').total + flatTrap.total, s('PercentMaxTrappingInterval').total + pctTrap.total));
+  const stepsFlat = s('FlatTrackingSteps').total;
+  const stepsMin = Math.floor(a.baseMinTrackingSteps + s('FlatMinTrackingSteps').total + stepsFlat);
+  const stepsMax = Math.max(stepsMin, Math.floor(a.baseMaxTrackingSteps + s('FlatMaxTrackingSteps').total + stepsFlat));
+  const skipStep = clamp(s('SkipTrackingStepChance').total);
+  const trackSuccess = clamp(a.baseTrackSuccessChance + s('FlatTrackingSuccessChance').total + a.baseTrackSuccessChance * s('IncreasedTrackingSuccessChance').total);
+  const surveyInterval = Math.floor((env.surveyBase + s('FlatSurveyInterval').total) * (1 + s('PercentSurveyInterval').total));
+  const reattempt = clamp(s('TrappingReattemptChance').total);
+
+  // Trap success chance after k failed attempts: every failed trap adds the trap's fail bonuses.
+  const failBonuses = set.method && set.method !== TRAPLESS ? rc.ix.items.get(set.method)?.capabilities?.huntingTrap?.failBonuses ?? [] : [];
+  let failFlat = 0, failInc = 0, failDoubling = 0;
+  if (failBonuses.length) {
+    const fe = new ModifierEngine(rc.data, [{ id: 'fail', kind: 'hunting', label: 'fail', values: failBonuses, multiplier: 1 }]);
+    failFlat = fe.stat({ type: H, name: 'FlatTrappingSuccessChance' }, ctx).total;
+    failInc = fe.stat({ type: H, name: 'IncreasedTrappingSuccessChance' }, ctx).total;
+    failDoubling = fe.stat({ type: H, name: 'DoublingChance' }, ctx).total;
+  }
+  const flat0 = s('FlatTrappingSuccessChance').total;
+  const inc0 = s('IncreasedTrappingSuccessChance').total;
+  const successAt = (k: number): number => clamp(a.baseTrapSuccessChance + (flat0 + k * failFlat) + a.baseTrapSuccessChance * (inc0 + k * failInc));
+
+  // Survey: P(2nd try) = 1 - t, P(3rd try) = (1 - t)^2 (the third is guaranteed).
+  const surveyTries = 1 + (1 - trackSuccess) + (1 - trackSuccess) ** 2;
+  let firstTrackFires = 0;
+  for (let n = stepsMin; n <= stepsMax; n++) firstTrackFires += expectedStepTicks(env.discovered ? n : stepsMax * 4, skipStep) / (stepsMax - stepsMin + 1);
+  const retrackFires = expectedStepTicks(Math.max(0, stepsMin), skipStep);
+  let reach = 1, attempts = 0, fails = 0;
+  for (let k = 0; k < 400 && reach > 1e-13; k++) {
+    const u = successAt(k);
+    attempts += reach;
+    fails += reach * (1 - u);
+    reach *= 1 - u;
+  }
+  const trackFires = firstTrackFires + fails * (1 - reattempt) * retrackFires;
+  const timeMs = surveyTries * quantizeMs(surveyInterval) + trackFires * meanInterval(trackMin, trackMax) + attempts * meanInterval(trapMin, trapMax);
+  return {
+    s, timeMs, trackFires, attempts, fails, surveyTries, surveyInterval, trackSuccess, trackMin, trackMax, trapMin, trapMax, stepsMin, stepsMax,
+    skipStep, reattempt, firstSuccess: successAt(0), possible: successAt(0) > 0 || failFlat > 0 || failInc > 0, failDoubling,
+  };
+}
+
+const methodLabel = (rc: RateContext, method: string | null): string =>
+  method === TRAPLESS ? 'Trapless' : method ? itemName(rc.ix, method) : 'No trap selected';
+
+function animalRate(env: AnimalEnv, set: HuntSetup): ActionRate {
+  const { rc, a, ctx } = env;
+  const { engine: eng, ix } = rc;
+  const c = huntCycle(env, set);
+  const { s } = c;
+  const trap = set.method && set.method !== TRAPLESS ? set.method : null;
+  const loc = rc.data.recipes.hunting.locations.find((l) => l.id === a.location) as { requirements?: unknown[] } | undefined;
+  const rareChance = clamp(a.baseRareSpeciesChance + s('FlatRareSpeciesChance').total + a.baseRareSpeciesChance * s('IncreasedRareSpeciesChance').total);
+  const preservation = clamp(s('PreservationChance').total);
+  // The survey roll happens before any trap fails; the catch rolls after `fails` failed traps on average.
+  const doubling = clamp(s('DoublingChance').total);
+  const catchDoubling = clamp(s('DoublingChance').total + c.fails * c.failDoubling);
+  const flatQty = s('FlatProductQuantity').total, pctQty = s('PercentProductQuantity').total;
+
+  // ---- inputs: the trap. Bait does not stop the hunt when it runs out, so it is a consumable, not an input.
+  const inputs: ItemAmount[] = trap ? [{ item: trap, quantity: c.attempts * (1 - preservation) }] : [];
+  const uses: ConsumableUse[] = [];
+  if (set.bait && a.preferredBait) {
+    uses.push({
+      item: a.preferredBait, perAction: c.attempts, fires: c.attempts, preservation: 0, stock: rc.player.bank.totals[a.preferredBait] ?? 0,
+      detail: `${c.attempts.toFixed(2)} per catch`,
+    });
+  }
+
+  // ---- outputs
+  const out = new Map<string, number>();
+  const add = (item: string, q: number): void => { if (q > 0) out.set(item, (out.get(item) ?? 0) + q); };
+  const baseQty = (q: number): number => Math.max(1, Math.trunc((q + flatQty) * (1 + pctQty)));
+  const rare = (a.rareSpecies?.length ?? 0) > 0 ? rareChance : 0;
+  for (const p of a.products ?? []) {
+    const q0 = baseQty(p.quantity);
+    // Catch: quantity x size, x2 doubling, x2 rare species, rounded down, at least 1.
+    const e = (m: number): number => catchDoubling * catchQuantity(set.level, q0, 2 * m) + (1 - catchDoubling) * catchQuantity(set.level, q0, m);
+    add(p.item, p.chance * (rare > 0 ? (1 - rare) * e(1) + rare * e(2) : e(1)));
+  }
+  // Rare species extra products (weighted species pick).
+  const totalW = (a.rareSpecies ?? []).reduce((x, r) => x + r.weight, 0);
+  if (rare > 0 && totalW > 0) {
+    for (const r of a.rareSpecies ?? []) {
+      for (const p of env.species.get(r.species)?.extraProducts ?? []) {
+        add(p.item, rare * (r.weight / totalW) * p.chance * Math.floor(p.quantity) * (1 + catchDoubling));
+      }
+    }
+  }
+  // Surveying products: rolled on each survey try until one is granted (flag reset when an animal is trapped).
+  const sp = a.surveyingProducts ?? [];
+  if (sp.length) {
+    const t = c.trackSuccess;
+    const qNone = sp.reduce((x, p) => x * (1 - p.chance), 1);
+    const triesWeight = [1, 1 - t, (1 - t) ** 2].reduce((x, p, i) => x + p * qNone ** i, 0);
+    for (const p of sp) add(p.item, p.chance * triesWeight * baseQty(p.quantity) * (1 + doubling));
+  }
+
+  // ---- XP: XpToAdd * statPercentage, E[pct] = 0.9 + journal level / 100.
+  const ectx = eng.ctx('Experience', { skill: HUNTING });
+  const xpFlat = eng.stat({ type: XP, name: 'FlatXPGained' }, ectx, ctx);
+  const xpPct = eng.stat({ type: XP, name: 'PercentXPGained' }, ectx, ctx);
+  const size = 0.9 + set.level / 100;
+  const xp = ((a.baseExperience ?? 0) + xpFlat.total) * (1 + xpPct.total) * size;
+
+  const req = requirementsStatus(rc, [...(a.requirements ?? []), ...(loc?.requirements ?? [])]);
+  const row = finishRow(rc, {
+    skill: HUNTING,
+    actionId: a.id,
+    name: a.name,
+    icon: a.icon,
+    category: a.location,
+    levelRequired: req.levelRequired,
+    unlocked: req.unlocked,
+    lockedReason: req.reason,
+    timePerActionMs: c.timeMs,
+    xpPerAction: xp,
+    inputsPerAction: inputs,
+    outputsPerAction: [...out].map(([item, quantity]) => ({ item, quantity })),
+    breakdown: [],
+  }, [{ type: 'MelvorBase:GainExperience', perAction: 1 }], { uses });
+
+  const lines: BreakdownLine[] = [
+    { label: `Surveying (success ${fmtPct(c.trackSuccess)}, ${fmtMs(quantizeMs(c.surveyInterval))} each)`, value: `${c.surveyTries.toFixed(2)} tries`, stat: s('FlatSurveyInterval') },
+    { label: `Tracking interval ${fmtMs(c.trackMin)}-${fmtMs(c.trackMax)}`, value: `${c.trackFires.toFixed(2)} steps`, stat: s('PercentTrackingInterval') },
+    { label: `Required steps ${c.stepsMin}-${c.stepsMax}${env.discovered ? '' : ' (x4: undiscovered)'}`, value: `skip ${fmtPct(c.skipStep)}`, stat: s('SkipTrackingStepChance') },
+    { label: `Trapping interval ${fmtMs(c.trapMin)}-${fmtMs(c.trapMax)}`, value: `${c.attempts.toFixed(2)} attempts`, stat: s('PercentTrappingInterval') },
+    { label: 'Trap success chance (first attempt)', value: fmtPct(c.firstSuccess), stat: s('FlatTrappingSuccessChance') },
+    { label: `Retries after a failed trap: re-track ${fmtPct(1 - c.reattempt)}`, value: `${c.fails.toFixed(2)} failures` },
+    ...(trap ? [{ label: `${itemName(ix, trap)} preserved`, value: fmtPct(preservation), stat: s('PreservationChance') }] : []),
+    { label: `Journal level ${set.level}: catch size`, value: `x${size.toFixed(2)} avg` },
+    { label: 'Doubling chance', value: fmtPct(catchDoubling), stat: s('DoublingChance') },
+    { label: 'XP per trapped animal', value: xp.toFixed(1), stat: xpPct },
+  ];
+  row.breakdown = [...lines, ...row.breakdown];
+  row.method = { id: set.method ?? '', label: methodLabel(rc, set.method) };
+  row.journal = { level: set.level, maxLevel: JOURNAL_MAX_LEVEL };
+  const notes: string[] = [];
+  if (!c.possible) notes.push('Trapping success chance is 0: this animal cannot be trapped with the current setup.');
+  if (sp.length > 0) notes.push('Survey findings: at most one per caught animal.');
+  if (notes.length) row.notes = notes;
+  return row;
+}
+
+const animalOf = (rc: RateContext, id: string): HuntingAnimal | undefined => rc.data.recipes.hunting.animals.find((x) => x.id === id);
+
+/** Rate of one animal in any setup; what is left out is the player's current journal level / no bait. */
+export function huntingVariant(rc: RateContext, animal: string, set: { method: string | null; bait?: boolean; level?: number }): ActionRate | null {
+  const a = animalOf(rc, animal);
+  if (!a) return null;
+  const env = animalEnv(rc, a);
+  return animalRate(env, { method: set.method, bait: set.bait ?? false, level: set.level ?? env.level });
+}
+
+/** Rate of one animal exactly as selected in the save (for the running action). */
+export function savedHuntingRate(rc: RateContext, animal: string): ActionRate | null {
+  const a = animalOf(rc, animal);
+  const st = ((rc.player.skillExtras[HUNTING] ?? {}) as HuntingExtras).action?.animals?.[animal];
+  if (!a || !st) return null;
+  const bait = st.useBait && !!a.preferredBait && (rc.player.bank.totals[a.preferredBait] ?? 0) > 0;
+  return huntingVariant(rc, animal, { method: st.traplessEnabled ? TRAPLESS : st.selectedTrap, bait });
+}
+
+/** Bait item of an animal, if it takes any. */
+export const baitOf = (rc: RateContext, animal: string): string | undefined => animalOf(rc, animal)?.preferredBait;
+
+/**
+ * Expected time and catches from the current journal progress to the top level with one method. Every tracking step and every
+ * catch give journal XP; the hunt gets faster with each level on the way.
+ */
+export function journalPlan(rc: RateContext, animal: string, method: string | null): { hours: number; catches: number } | null {
+  const a = animalOf(rc, animal);
+  if (!a) return null;
+  const env = animalEnv(rc, a);
+  const j = a as unknown as { baseJournalTrackingExperience?: number; baseJournalTrappingExperience?: number };
+  let xp = ((rc.player.skillExtras[HUNTING] ?? {}) as HuntingExtras).journal?.entries?.[animal]?.xp ?? 0;
+  let ms = 0, catches = 0;
+  for (let level = env.level; level < JOURNAL_MAX_LEVEL; level++) {
+    const c = huntCycle(env, { method, bait: false, level });
+    const perCatch = c.trackFires * (j.baseJournalTrackingExperience ?? 0) + (j.baseJournalTrappingExperience ?? 0);
+    if (!(perCatch > 0) || !c.possible) return null;
+    const next = huntingJournalXp(level + 1);
+    const n = Math.max(0, next - xp) / perCatch;
+    catches += n;
+    ms += n * c.timeMs;
+    xp = Math.max(xp, next);
+  }
+  return { hours: ms / HOUR_MS, catches };
 }
 
 export function rates(rc: RateContext, skill: string): SkillRates {
-  const { engine: eng, ix, data } = rc;
-  const ex = (rc.player.skillExtras[skill] ?? {}) as HuntingExtras;
-  const locations = new Map(data.recipes.hunting.locations.map((l) => [l.id, l as unknown as { baseSurveyInterval?: number; requirements?: unknown[]; name?: string }]));
-  const species = new Map(data.recipes.hunting.species.map((s) => [s.id, s as unknown as { name: string; extraProducts?: { item: string; quantity: number; chance: number }[] }]));
-
+  const { engine: eng } = rc;
+  const traps = trapsByType(rc);
+  const accessOf = new Map<string, MethodAccess | null>();
+  const access = (trap: string): MethodAccess | null => {
+    if (!accessOf.has(trap)) accessOf.set(trap, trapAccess(rc, trap));
+    return accessOf.get(trap)!;
+  };
   const rows: ActionRate[] = [];
-  for (const a of data.recipes.hunting.animals as HuntingAnimal[]) {
-    const ctx = eng.ctx('HuntingAction', { skill, animal: a.id });
-    const s = (name: string, c: QueryContext = ctx): StatTotal => eng.stat({ type: H, name }, c);
-    const saved = ex.action?.animals?.[a.id];
-    const trapless = saved?.traplessEnabled ?? false;
-    const trapId = trapless ? null : saved?.selectedTrap ?? null;
-    const journal = ex.journal?.entries?.[a.id];
-    const jLevel = huntingJournalLevel(journal?.xp ?? 0);
-    const discovered = journal?.isDiscovered ?? true;
-    const loc = locations.get(a.location);
-
-    // ---- stats
-    const flatTrack = s('FlatTrackingInterval'), pctTrack = s('PercentTrackingInterval');
-    const flatTrap = s('FlatTrappingInterval'), pctTrap = s('PercentTrappingInterval');
-    const modI = (base: number, flat: number, pct: number): number => Math.floor((base + flat) * (1 + pct));
-    let trackMin = modI(a.baseMinTrackInterval, s('FlatMinTrackingInterval').total + flatTrack.total, s('PercentMinTrackingInterval').total + pctTrack.total);
-    let trackMax = modI(a.baseMaxTrackInterval, s('FlatMaxTrackingInterval').total + flatTrack.total, s('PercentMaxTrackingInterval').total + pctTrack.total);
-    if (trackMax < trackMin) trackMax = trackMin;
-    if (trackMin > trackMax) trackMin = trackMax;
-    let trapMin = modI(a.baseMinTrapInterval, s('FlatMinTrappingInterval').total + flatTrap.total, s('PercentMinTrappingInterval').total + pctTrap.total);
-    let trapMax = modI(a.baseMaxTrapInterval, s('FlatMaxTrappingInterval').total + flatTrap.total, s('PercentMaxTrappingInterval').total + pctTrap.total);
-    if (trapMax < trapMin) trapMax = trapMin;
-    if (trapMin > trapMax) trapMin = trapMax;
-    const stepsFlat = s('FlatTrackingSteps').total;
-    const stepsMin = Math.floor(a.baseMinTrackingSteps + s('FlatMinTrackingSteps').total + stepsFlat);
-    let stepsMax = Math.floor(a.baseMaxTrackingSteps + s('FlatMaxTrackingSteps').total + stepsFlat);
-    if (stepsMax < stepsMin) stepsMax = stepsMin;
-    const skipStat = s('SkipTrackingStepChance');
-    const skipStep = clamp(skipStat.total);
-    const trackFlat = s('FlatTrackingSuccessChance').total, trackInc = s('IncreasedTrackingSuccessChance').total;
-    const trapFlatStat = s('FlatTrappingSuccessChance'), trapIncStat = s('IncreasedTrappingSuccessChance');
-    const trackSuccess = clamp(a.baseTrackSuccessChance + trackFlat + a.baseTrackSuccessChance * trackInc);
-    const surveyInterval = Math.floor(((loc?.baseSurveyInterval ?? 0) + s('FlatSurveyInterval').total) * (1 + s('PercentSurveyInterval').total));
-    const rareChance = clamp(a.baseRareSpeciesChance + s('FlatRareSpeciesChance').total + a.baseRareSpeciesChance * s('IncreasedRareSpeciesChance').total);
-    const reattempt = clamp(s('TrappingReattemptChance').total);
-    const preservation = clamp(s('PreservationChance').total);
-    const doubling = clamp(s('DoublingChance').total);
-    const flatQty = s('FlatProductQuantity').total, pctQty = s('PercentProductQuantity').total;
-
-    // Trap success chance per failed attempt k = 0, 1, 2, ...: the saved trapFailCount contribution is removed, then k fails added.
-    const trap = trapId ? ix.items.get(trapId) : undefined;
-    const failBonuses = trap?.capabilities?.huntingTrap?.failBonuses ?? [];
-    let failFlat = 0, failInc = 0;
-    if (failBonuses.length) {
-      const src: ModifierSource = { id: 'fail', kind: 'hunting', label: 'fail', values: failBonuses, multiplier: 1 };
-      const fe = new ModifierEngine(data, [src]);
-      failFlat = fe.stat({ type: H, name: 'FlatTrappingSuccessChance' }, ctx).total;
-      failInc = fe.stat({ type: H, name: 'IncreasedTrappingSuccessChance' }, ctx).total;
+  for (const a of rc.data.recipes.hunting.animals as HuntingAnimal[]) {
+    const env = animalEnv(rc, a);
+    const candidates: { id: string; acc: MethodAccess }[] = [];
+    for (const t of traps.get(a.trapType) ?? []) {
+      const acc = access(t);
+      if (acc) candidates.push({ id: t, acc });
     }
-    const savedFails = saved && trapId && !trapless ? saved.trapFailCount : 0;
-    const flat0 = trapFlatStat.total - savedFails * failFlat;
-    const inc0 = trapIncStat.total - savedFails * failInc;
-    const trapSuccessAt = (k: number): number => clamp(a.baseTrapSuccessChance + (flat0 + k * failFlat) + a.baseTrapSuccessChance * (inc0 + k * failInc));
-
-    // ---- expected cycle
-    // Survey: N tries, P(N>=2) = (1-t), P(N>=3) = (1-t)^2 (third is guaranteed).
-    const t = trackSuccess;
-    const surveyTries = 1 + (1 - t) + (1 - t) ** 2;
-    const surveyMs = surveyTries * quantizeMs(surveyInterval);
-
-    const stepsDraws: number[] = [];
-    for (let n = stepsMin; n <= stepsMax; n++) stepsDraws.push(discovered ? n : stepsMax * 4);
-    const firstTrackFires = stepsDraws.reduce((x, n) => x + expectedStepTicks(n, skipStep), 0) / stepsDraws.length;
-    const retrackFires = expectedStepTicks(Math.max(0, stepsMin), skipStep);
-    const trackMs = meanInterval(trackMin, trackMax);
-    const trapMs = meanInterval(trapMin, trapMax);
-
-    // Attempts: a_k = P(attempt k is reached).
-    let reach = 1, attempts = 0, fails = 0;
-    let capped = false;
-    for (let k = 0; k < 400 && reach > 1e-13; k++) {
-      const u = trapSuccessAt(k);
-      attempts += reach;
-      fails += reach * (1 - u);
-      reach *= 1 - u;
-      if (k === 399) capped = true;
+    candidates.sort((x, y) => x.acc.order - y.acc.order);
+    if (a.enableTrapless) {
+      const met = requirementsStatus(rc, a.traplessRequirements).unlocked;
+      candidates.push({ id: TRAPLESS, acc: { available: met, owned: met, requirement: labelsOf(rc, a.traplessRequirements) || undefined, order: Infinity } });
     }
-    const noTrap = trapSuccessAt(0) <= 0 && failFlat <= 0 && failInc <= 0;
-    const trackFiresTotal = firstTrackFires + fails * (1 - reattempt) * retrackFires;
-    const timePerActionMs = surveyMs + trackFiresTotal * trackMs + attempts * trapMs;
-
-    // ---- inputs (trap + bait)
-    const inputs: ItemAmount[] = [];
-    if (trapId) inputs.push({ item: trapId, quantity: attempts * (1 - preservation) });
-    const baitOn = !!(saved?.useBait && a.preferredBait && (rc.player.bank.totals[a.preferredBait] ?? 0) > 0);
-    if (baitOn) inputs.push({ item: a.preferredBait!, quantity: attempts });
-
-    // ---- outputs
-    const out = new Map<string, number>();
-    const add = (item: string, q: number): void => { if (q > 0) out.set(item, (out.get(item) ?? 0) + q); };
-    const baseQty = (q: number): number => Math.max(1, Math.trunc((q + flatQty) * (1 + pctQty)));
-    for (const p of a.products ?? []) {
-      const q0 = baseQty(p.quantity);
-      // OnAnimalTrapped: max(1, q * statPct), x2 doubling, x2 rare species, floor, at least 1.
-      const e = (rare: boolean): number => overStatPercentage(jLevel, (pct) => {
-        const v = Math.max(1, q0 * pct);
-        return doubling * Math.max(1, Math.floor(v * 2 * (rare ? 2 : 1))) + (1 - doubling) * Math.max(1, Math.floor(v * (rare ? 2 : 1)));
-      });
-      const hasRare = (a.rareSpecies?.length ?? 0) > 0;
-      const perCatch = hasRare ? (1 - rareChance) * e(false) + rareChance * e(true) : e(false);
-      add(p.item, p.chance * perCatch);
-    }
-    // Rare species extra products (weighted species pick).
-    const totalW = (a.rareSpecies ?? []).reduce((x, r) => x + r.weight, 0);
-    if (rareChance > 0 && totalW > 0) {
-      for (const r of a.rareSpecies ?? []) {
-        for (const p of species.get(r.species)?.extraProducts ?? []) {
-          add(p.item, rareChance * (r.weight / totalW) * p.chance * Math.floor(p.quantity) * (1 + doubling));
-        }
-      }
-    }
-    // Surveying products: rolled on each survey try until one is granted (flag reset when an animal is trapped).
-    const sp = a.surveyingProducts ?? [];
-    if (sp.length) {
-      const qNone = sp.reduce((x, p) => x * (1 - p.chance), 1);
-      const pN = [1, 1 - t, (1 - t) ** 2];
-      const triesWeight = pN.reduce((x, p, i) => x + p * qNone ** i, 0);
-      for (const p of sp) add(p.item, p.chance * triesWeight * baseQty(p.quantity) * (1 + doubling));
-    }
-    const outputsPerAction: ItemAmount[] = [...out].map(([item, quantity]) => ({ item, quantity }));
-
-    // ---- XP: XpToAdd * statPercentage, E[pct] = 0.9 + journal level / 100.
-    const ectx = eng.ctx('Experience', { skill });
-    const xpFlat = eng.stat({ type: XP, name: 'FlatXPGained' }, ectx, ctx);
-    const xpPct = eng.stat({ type: XP, name: 'PercentXPGained' }, ectx, ctx);
-    const xpToAdd = ((a.baseExperience ?? 0) + xpFlat.total) * (1 + xpPct.total);
-    const xp = xpToAdd * (0.9 + jLevel / 100);
-
-    const req = requirementsStatus(rc, [...(a.requirements ?? []), ...(loc?.requirements ?? [])]);
-    const row = finishRow(rc, {
-      skill,
-      actionId: a.id,
-      name: a.name,
-      icon: a.icon,
-      category: a.location,
-      levelRequired: req.levelRequired,
-      unlocked: req.unlocked,
-      lockedReason: req.reason,
-      timePerActionMs,
-      xpPerAction: xp,
-      inputsPerAction: inputs,
-      outputsPerAction,
-      breakdown: [],
-    }, [{ type: 'MelvorBase:GainExperience', perAction: 1 }]);
-
-    const lines: BreakdownLine[] = [
-      { label: `Surveying (success ${fmtPct(t)}, ${fmtMs(quantizeMs(surveyInterval))} each)`, value: `${surveyTries.toFixed(2)} tries`, stat: s('FlatSurveyInterval') },
-      { label: `Tracking interval ${fmtMs(trackMin)}-${fmtMs(trackMax)}`, value: `${trackFiresTotal.toFixed(2)} steps`, stat: pctTrack },
-      { label: `Required steps ${stepsMin}-${stepsMax}${discovered ? '' : ' (x4: undiscovered)'}`, value: `skip ${fmtPct(skipStep)}`, stat: skipStat },
-      { label: `Trapping interval ${fmtMs(trapMin)}-${fmtMs(trapMax)}`, value: `${attempts.toFixed(2)} attempts`, stat: pctTrap },
-      { label: 'Trap success chance (first attempt)', value: fmtPct(trapSuccessAt(0)), stat: trapFlatStat },
-      { label: `Retries after a failed trap: re-track ${fmtPct(1 - reattempt)}`, value: `${fails.toFixed(2)} failures` },
-      { label: `Trap ${trapId ? itemName(ix, trapId) : trapless ? 'none (trapless)' : 'not selected'}`, value: `preserve ${fmtPct(preservation)}`, stat: s('PreservationChance') },
-      { label: `Journal level ${jLevel}: catch size bonus`, value: `x${(0.9 + jLevel / 100).toFixed(2)} avg` },
-      { label: 'Doubling chance', value: fmtPct(doubling), stat: s('DoublingChance') },
-      { label: 'XP per trapped animal', value: xp.toFixed(1), stat: xpPct },
-    ];
-    row.breakdown = [...lines, ...row.breakdown];
-    const notes = ['Journal XP and bait-less rare collectables are not valued; catch quantity assumes the average size roll.'];
-    if (!trapless && !trapId) notes.push('No trap selected for this animal: no trap bonuses or cost.');
-    if (noTrap) notes.push('Trapping success chance is 0: this animal cannot be trapped with the current setup.');
-    if ((a.surveyingProducts?.length ?? 0) > 0) notes.push('Surveying products: first grant per animal only.');
-    row.notes = notes;
-    rows.push(row);
+    const methods: ActionMethod[] = candidates.map(({ id, acc }) => ({
+      id, label: methodLabel(rc, id), ...(id === TRAPLESS ? {} : { item: id }),
+      available: acc.available, owned: acc.owned, requirement: acc.requirement,
+      rate: animalRate(env, { method: id, bait: false, level: env.level }),
+    }));
+    const best = bestMethod(methods, 'xp');
+    if (best) { rows.push({ ...best.rate, methods }); continue; }
+    // No trap to use yet: show the first one and what it needs.
+    const first = methods[0];
+    if (!first) { rows.push(animalRate(env, { method: null, bait: false, level: env.level })); continue; }
+    rows.push({
+      ...first.rate, methods, unlocked: false,
+      lockedReason: first.rate.lockedReason ?? `${first.label}: requires ${first.requirement ?? 'an owned trap'}`,
+    });
   }
 
   const neutral = eng.ctx('HuntingAction', { skill });

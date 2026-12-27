@@ -18,9 +18,9 @@ import { collectModifierSources, fillPlaceholders, type CollectOptions, type Col
 
 export { collectModifierSources, fillPlaceholders };
 export type { CollectOptions, CollectResult, ModifierSource, QueryContext, ContextKind, ContextArgs, StatDef, StatRef };
-export { contextFor, deriveContext, CONTEXT_KEYS, runtimeObjectId, valueObjects } from './modifiers/contexts.ts';
+export { contextFor, deriveContext, CONTEXT_KEYS, runtimeObjectId, obj, valueObjects } from './modifiers/contexts.ts';
 export { STAT_DEFS, getStatDef, statsOfClass } from './modifiers/registry.ts';
-export { allGuildStatus, guildStatus, taskState, evalCondition, requirementsMet, pointsForRank, huntingJournalLevel, agilityTechniqueLevel } from './modifiers/guild.ts';
+export { allGuildStatus, guildStatus, taskState, evalCondition, requirementsMet, pointsForRank, huntingJournalLevel, huntingJournalXp, agilityTechniqueLevel } from './modifiers/guild.ts';
 export type { GuildStatus, GuildOptions } from './modifiers/guild.ts';
 export { resolveValues } from './modifiers/eval.ts';
 

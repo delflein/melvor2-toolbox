@@ -84,6 +84,7 @@ function sourceLine(s: ItemSource): string {
   const parts: string[] = [];
   if (s.ratePerHour !== undefined) parts.push(`≈ ${fmtRate(s.ratePerHour)}`);
   if (s.chance !== undefined) parts.push(`${fmtPct(s.chance, s.chance < 0.01 ? 2 : 1)} chance`);
+  if (s.method) parts.push(s.method);
   if ((s.kind === 'action' || s.kind === 'thieving') && !s.unlocked) parts.push(`lvl ${s.levelRequired ?? '?'}`);
   return parts.join(' · ');
 }
@@ -95,7 +96,7 @@ function Sources(p: { sources: ItemSource[] }) {
     <ul class="item-sources">
       {shown.map((s, i) => (
         <li key={i} class={s.unlocked === false ? 'item-locked' : ''}>
-          {s.skill ? <a href={hrefFor.skill(s.skill)}>{s.name}</a> : <span>{s.name}</span>}
+          {s.skill ? <a href={hrefFor.skill(s.skill, s.actionId)}>{s.name}</a> : <span>{s.name}</span>}
           <span class="muted">{s.kind === 'action' || s.kind === 'thieving' ? '' : `${s.kind} · `}{sourceLine(s)}</span>
         </li>
       ))}

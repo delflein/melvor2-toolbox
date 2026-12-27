@@ -30,6 +30,7 @@ import {
   GOLD, isActionDisplayed, isDisplayed, itemName, requirementStatus, sellValue, skillName, withEngine, type RateContext,
 } from './rates/common.ts';
 import { computeSkillRates } from './rates/index.ts';
+import { pickMethod } from './rates/methods.ts';
 import type { ActionRate, ItemAmount, SkillRates, SourceContribution } from './types.ts';
 
 // ===================================================================================================== constants
@@ -395,7 +396,8 @@ export function metricsOf(rates: SkillRates): SkillMetrics {
   for (const r of rates.rows) {
     if (!r.unlocked) continue;
     if (!bestXp || r.xpPerHour > bestXp.xpPerHour) bestXp = r;
-    if (!bestGold || r.netGpPerHour > bestGold.netGpPerHour) bestGold = r;
+    const g = pickMethod(r, 'gold');
+    if (!bestGold || g.netGpPerHour > bestGold.netGpPerHour) bestGold = g;
   }
   const row = (r: ActionRate | null): BestRow | null =>
     r ? { actionId: r.actionId, name: r.name, xpPerHour: r.xpPerHour, netGpPerHour: r.netGpPerHour } : null;

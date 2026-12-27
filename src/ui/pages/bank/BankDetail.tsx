@@ -51,6 +51,7 @@ function sourceText(s: ItemSource, ix: GameIndex): string {
   if (s.combatLevel !== undefined) parts.push(`combat level ${s.combatLevel}`);
   if (s.kind === 'action' || s.kind === 'thieving') parts.push(s.unlocked ? 'unlocked' : `needs level ${s.levelRequired ?? '?'}`);
   if (s.costs?.length) parts.push(`cost ${s.costs.map((c) => `${fmtNum(c.quantity)} ${c.item ? itemName(ix, c.item) : (c.currency ?? '').replace(/^.*:/, '')}`).join(', ')}`);
+  if (s.method && !s.inputsPerAction?.length) parts.push(s.method);
   if (s.inputsPerAction?.length) parts.push(`uses ${s.inputsPerAction.map((c) => `${fmtNum(c.quantity)} ${itemName(ix, c.item)}`).join(', ')}`);
   return parts.join(' · ');
 }
